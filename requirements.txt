@@ -1,0 +1,15 @@
+fastapi
+uvicorn
+python-multipart
+requests
+pillow
+pytesseract
+zxing-cpp
+scikit-learn
+joblib
+google-auth
+python-dotenv
+tzdata  # zonas horarias en Windows (reinicio diario de la cuota de Gemini)
+pytest
+# opcional: fotos HEIC de iPhone
+# pillow-heif

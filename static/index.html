@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gusanito Lector · Fichas con IA</title>
+<style>
+  :root { --bg:#faf8f4; --card:#fff; --ink:#1f2a24; --muted:#6b7570; --line:#e4dfd5; --green:#2f6b4f; --green-d:#245640; --amber:#b7791f; --amber-bg:#fdf3dc; --red:#b42318; --red-bg:#fde8e6; --blue-bg:#e6f0fb; --blue:#1d4f91; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--green); color:#fff; padding:14px 18px; display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; }
+  header h1 { font-size:18px; margin:0; font-weight:650; }
+  #prov { margin-left:auto; font-size:13px; display:flex; flex-wrap:wrap; gap:6px; }
+  .pill { padding:2px 9px; border-radius:99px; font-size:12px; background:rgba(255,255,255,.18); }
+  .pill.on { background:#d6f5e3; color:#14532d; } .pill.off { background:#fde8c8; color:#7a4a05; }
+  main { max-width:1100px; margin:0 auto; padding:16px; display:grid; gap:16px; grid-template-columns: 1fr; }
+  @media (min-width: 900px) { main { grid-template-columns: 380px 1fr; align-items:start; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  h2 { font-size:15px; margin:0 0 10px; }
+  button, .btn { font:inherit; border:1px solid var(--green); background:var(--green); color:#fff; padding:8px 14px; border-radius:8px; cursor:pointer; }
+  button:hover, .btn:hover { background:var(--green-d); } button.ghost, .btn.ghost { background:#fff; color:var(--green); }
+  button.warn { background:#fff; color:var(--red); border-color:var(--red); }
+  button:disabled { opacity:.5; cursor:default; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  label.opt { display:flex; gap:6px; align-items:center; font-size:14px; }
+  .drop { border:2px dashed var(--line); border-radius:10px; padding:16px; text-align:center; color:var(--muted); margin-bottom:10px; }
+  .tabs { display:flex; gap:6px; margin:12px 0 8px; flex-wrap:wrap; }
+  .tab { padding:4px 11px; border-radius:99px; border:1px solid var(--line); background:#fff; cursor:pointer; font-size:13px; }
+  .tab.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .item { display:flex; gap:10px; padding:8px; border:1px solid var(--line); border-radius:10px; margin-bottom:8px; cursor:pointer; background:#fff; }
+  .item:hover, .item.sel { border-color:var(--green); background:#f3faf6; }
+  .item img { width:46px; height:62px; object-fit:cover; border-radius:5px; background:#eee; flex:none; }
+  .item .t { font-weight:600; font-size:14px; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+  .chip { display:inline-block; font-size:11px; padding:1px 8px; border-radius:99px; margin-right:4px; }
+  .s-procesando,.s-nuevo { background:var(--blue-bg); color:var(--blue); } .s-revisar { background:var(--amber-bg); color:var(--amber); }
+  .s-aprobado { background:#d6f5e3; color:#14532d; } .s-error { background:var(--red-bg); color:var(--red); }
+  .muted { color:var(--muted); font-size:13px; }
+  .grid { display:grid; gap:10px; grid-template-columns: 1fr 1fr; } .full { grid-column:1/-1; }
+  label.f { display:block; font-size:12px; color:var(--muted); margin-bottom:2px; }
+  input, textarea, select { width:100%; font:inherit; padding:7px 9px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  textarea { min-height:190px; resize:vertical; }
+  .low input, .low textarea, .low select { border-color:var(--amber); background:var(--amber-bg); }
+  .tag { font-size:11px; color:var(--amber); margin-left:6px; }
+  .photos { display:flex; gap:8px; overflow-x:auto; margin-bottom:10px; } .photos img { height:150px; border-radius:8px; border:1px solid var(--line); }
+  .log { font-size:12px; color:var(--muted); background:#f4f1ea; border-radius:8px; padding:8px; margin-top:10px; white-space:pre-line; }
+  #toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:9px 16px; border-radius:8px; display:none; }
+  #empty { color:var(--muted); text-align:center; padding:50px 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📚 Gusanito Lector · Fichas con IA</h1>
+  <div id="prov"></div>
+</header>
+<main>
+  <section>
+    <div class="card">
+      <h2>1 · Subir fotos</h2>
+      <div class="drop">Foto de la <b>portada</b> y la <b>contraportada</b> (donde está el código de barras)</div>
+      <input type="file" id="files" accept="image/*" multiple>
+      <div class="row" style="margin:10px 0">
+        <label class="opt"><input type="radio" name="modo" value="uno" checked style="width:auto"> Todas las fotos son de un libro</label>
+        <label class="opt"><input type="radio" name="modo" value="cada" style="width:auto"> Cada foto es un libro</label>
+      </div>
+      <button id="up">Generar fichas</button>
+      <div class="row" style="margin-top:12px">
+        <button class="ghost" id="drive" hidden>Sincronizar Drive</button>
+        <button class="ghost" id="costsBtn">Subir costos (CSV)</button>
+        <input type="file" id="costs" accept=".csv" hidden>
+      </div>
+      <div class="muted" style="margin-top:6px">Costos CSV: columnas <code>isbn,costo,precio_lista</code></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>2 · Bandeja</h2>
+      <div class="row"><a class="btn ghost" style="text-decoration:none;padding:6px 12px;border:1px solid var(--green);border-radius:8px;color:var(--green)" href="/api/export.csv">⬇ CSV de aprobados</a>
+      <button class="ghost" id="train" title="Aprende de las fichas aprobadas">Entrenar clasificador</button></div>
+      <div class="tabs" id="tabs"></div>
+      <div id="list"></div>
+    </div>
+  </section>
+  <section id="detail"><div class="card" id="empty">Selecciona un libro de la bandeja para revisar su ficha.</div></section>
+</main>
+<div id="toast"></div>
+<script>
+const $ = s => document.querySelector(s);
+let CFG = {categorias:[], publicos:[], moneda:'S/'}, books = [], filter = '', sel = null;
+const LABEL = {nuevo:'En cola', procesando:'Procesando…', revisar:'Por revisar', aprobado:'Aprobado', error:'Error'};
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function toast(t){ const e=$('#toast'); e.textContent=t; e.style.display='block'; clearTimeout(e._t); e._t=setTimeout(()=>e.style.display='none',2600); }
+async function api(url, opt){ const r = await fetch(url, opt); if(!r.ok){ let m=r.statusText; try{ m=(await r.json()).detail||m }catch{} throw new Error(m);} return r.json(); }
+
+async function loadStatus(){
+  try{ const s = await api('/api/status');
+    $('#prov').innerHTML = s.cadena.map(p=>`<span class="pill ${p.estado==='activo'?'on':'off'}">${esc(p.proveedor)}: ${p.estado}${p.hasta?' hasta '+new Date(p.hasta*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):''}</span>`).join('') + `<span class="pill">en uso: ${esc(s.proveedor_actual)}</span>`;
+    $('#drive').hidden = !s.drive;  // solo se muestra si Drive está configurado en el .env
+  }catch{}
+}
+async function loadBooks(){
+  books = await api('/api/books' + (filter ? '?estado='+filter : ''));
+  renderList();
+  if (sel){ const b = books.find(x=>x.id===sel); if (b && (b.status!=='procesando' && b.status!=='nuevo') && $('#detail').dataset.id!==String(sel)+b.status+(b.updated_at)) renderDetail(b); }
+  if (books.some(b=>['nuevo','procesando'].includes(b.status))) setTimeout(()=>{loadBooks();loadStatus();}, 3000);
+}
+function renderTabs(){
+  const t=[['','Todos'],['revisar','Por revisar'],['aprobado','Aprobados'],['error','Con error']];
+  $('#tabs').innerHTML = t.map(([k,l])=>`<span class="tab ${filter===k?'on':''}" data-k="${k}">${l}</span>`).join('');
+  document.querySelectorAll('.tab').forEach(e=>e.onclick=()=>{filter=e.dataset.k;renderTabs();loadBooks();});
+}
+function renderList(){
+  $('#list').innerHTML = books.length ? books.map(b=>`
+    <div class="item ${b.id===sel?'sel':''}" data-id="${b.id}">
+      ${b.photos.length?`<img src="/api/photos/${b.photos[0]}">`:'<img>'}
+      <div style="min-width:0"><div class="t">${esc(b.ficha?.titulo_comercial || b.ficha?.titulo || 'Libro #'+b.id)}</div>
+      <div class="muted">${esc(b.ficha?.autor||'')}</div>
+      <span class="chip s-${b.status}">${LABEL[b.status]||b.status}</span>${b.provider?`<span class="chip" style="background:#eee">${esc(b.provider)}</span>`:''}</div>
+    </div>`).join('') : '<div class="muted">Aún no hay libros.</div>';
+  document.querySelectorAll('.item').forEach(e=>e.onclick=()=>{ sel=+e.dataset.id; renderList(); const b=books.find(x=>x.id===sel); renderDetail(b); });
+}
+function field(label, id, val, conf, type='text', extra=''){
+  const low = ['baja','vacío'].includes(conf);
+  return `<div class="${low?'low':''}"><label class="f">${label}${low?`<span class="tag">⚠ revisar${conf==='vacío'?' (vacío)':''}</span>`:''}</label><input id="${id}" type="${type}" value="${esc(val)}" ${extra}></div>`;
+}
+function renderDetail(b){
+  const el = $('#detail'); if(!b){ return; }
+  el.dataset.id = String(b.id)+b.status+b.updated_at;
+  const photos = b.photos.map(p=>`<img src="/api/photos/${p}">`).join('');
+  if (!b.ficha){
+    el.innerHTML = `<div class="card"><div class="photos">${photos}</div><span class="chip s-${b.status}">${LABEL[b.status]}</span>
+      ${b.error?`<p style="color:var(--red)">${esc(b.error)}</p>`:'<p class="muted">Procesando… esto tarda unos segundos.</p>'}
+      <button class="ghost" onclick="reprocess(${b.id})">Reintentar</button></div>`; return;
+  }
+  const f = b.ficha, c = f.confianza || {};
+  const opts = (arr, v) => (arr.includes(v) ? '' : '<option value="" selected>— elegir —</option>') + arr.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('');
+  const lowSel = k => ['baja','vacío'].includes(c[k]) ? 'low' : '';
+  el.innerHTML = `<div class="card">
+    <div class="photos">${photos}</div>
+    <div class="row" style="margin-bottom:8px"><span class="chip s-${b.status}">${LABEL[b.status]}</span><span class="chip" style="background:#eee">IA: ${esc(b.provider)}</span>${f.es_grupo?`<span class="chip" style="background:#e3ecff;color:#1d3f8a" title="${esc((f.titulos_grupo||[]).join(' · '))}">📚 Grupo de ${(f.titulos_grupo||[]).length} libros</span>`:''}${(f.fuentes_datos||[]).map(s=>`<span class="chip" style="background:#eee">${esc(s)}</span>`).join('')}</div>
+    <div class="grid">
+      <div class="full">${field('Título comercial','f_titulo_comercial',f.titulo_comercial,c.titulo_comercial,'text','maxlength="150"')}</div>
+      <div class="full ${lowSel('descripcion')}"><label class="f">Descripción${lowSel('descripcion')?'<span class="tag">⚠ revisar</span>':''}</label><textarea id="f_descripcion">${esc(f.descripcion)}</textarea></div>
+      <div class="full ${lowSel('palabras_clave')}"><label class="f">Palabras clave (separadas por coma)</label><input id="f_palabras_clave" value="${esc((f.palabras_clave||[]).join(', '))}"></div>
+      <div class="${lowSel('categoria')}"><label class="f">Categoría${lowSel('categoria')?'<span class="tag">⚠ revisar</span>':''}</label><select id="f_categoria">${opts(CFG.categorias,f.categoria)}</select></div>
+      <div class="${lowSel('publico_objetivo')}"><label class="f">Público objetivo${lowSel('publico_objetivo')?'<span class="tag">⚠ revisar</span>':''}</label><select id="f_publico_objetivo">${opts(CFG.publicos,f.publico_objetivo)}</select></div>
+      ${field('Precio ('+CFG.moneda+')'+(f.precio_info?.base?` · ${f.precio_info.base}`:''),'f_precio',f.precio ?? '',c.precio,'number','step="0.1" min="0"')}
+      ${field('ISBN','f_isbn',f.isbn,c.isbn)}
+      ${field('Título original','f_titulo',f.titulo,c.titulo)}
+      ${field('Autor','f_autor',f.autor,c.autor)}
+      ${field('Editorial','f_editorial',f.editorial,c.editorial)}
+      ${field('Año','f_anio',f.anio,c.anio)}
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button onclick="save(${b.id})">Guardar cambios</button>
+      ${b.status==='aprobado'?`<button class="ghost" onclick="approve(${b.id},false)">Quitar aprobación</button>`:`<button onclick="approve(${b.id},true)">✔ Aprobar</button>`}
+      <button class="ghost" onclick="copyFicha()">📋 Copiar ficha</button>
+      <button class="warn" onclick="reprocess(${b.id})">Reprocesar</button>
+    </div>
+    <div class="log"><b>Bitácora</b>\n${esc((b.log||[]).join('\n'))}</div>
+  </div>`;
+}
+function collect(){
+  const g = id => $('#f_'+id).value;
+  const p = g('precio');
+  return { titulo_comercial:g('titulo_comercial'), descripcion:g('descripcion'), palabras_clave:g('palabras_clave'), categoria:g('categoria'),
+    publico_objetivo:g('publico_objetivo'), precio: p===''?null:parseFloat(p), isbn:g('isbn'), titulo:g('titulo'), autor:g('autor'), editorial:g('editorial'), anio:g('anio') };
+}
+async function save(id, quiet){
+  const cur = books.find(x=>x.id===id); const merged = {...cur.ficha, ...collect()};
+  await api(`/api/books/${id}/ficha`, {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(merged)});
+  if(!quiet) toast('Cambios guardados'); await loadBooks();
+}
+async function approve(id, on){
+  try{ if(on) await save(id, true); await api(`/api/books/${id}/${on?'approve':'unapprove'}`, {method:'POST'}); toast(on?'Ficha aprobada ✔':'Aprobación retirada'); await loadBooks(); renderDetail(books.find(x=>x.id===id)); }catch(e){ toast(e.message); }
+}
+async function reprocess(id){ await api(`/api/books/${id}/reprocess`, {method:'POST'}); toast('Reprocesando…'); setTimeout(loadBooks, 800); }
+function copyFicha(){
+  const v = collect();
+  const precio = v.precio!=null ? `${CFG.moneda} ${v.precio.toFixed(2)}\n` : '';
+  const txt = `${v.titulo_comercial}\n${precio}Estado: Nuevo\nCategoría: ${v.categoria}\n\n${v.descripcion}\n\nPalabras clave: ${v.palabras_clave}`;
+  navigator.clipboard.writeText(txt).then(()=>toast('Ficha copiada. Pégala en Marketplace.')).catch(()=>toast('No se pudo copiar'));
+}
+$('#up').onclick = async () => {
+  const files = $('#files').files; if(!files.length) return toast('Elige al menos una foto');
+  const fd = new FormData(); [...files].forEach(f=>fd.append('files', f)); fd.append('modo', document.querySelector('input[name=modo]:checked').value);
+  $('#up').disabled = true;
+  try{ const r = await api('/api/books',{method:'POST',body:fd}); toast(`${r.ids.length} libro(s) en proceso`); $('#files').value=''; sel=r.ids[0]; await loadBooks(); renderDetail(books.find(x=>x.id===sel)); }
+  catch(e){ toast(e.message); } finally { $('#up').disabled=false; }
+};
+$('#drive').onclick = async () => { try{ const r = await api('/api/drive/sync',{method:'POST'}); toast(`Drive: ${r.nuevos.length} libro(s) nuevos`); loadBooks(); }catch(e){ toast(e.message); } };
+$('#costsBtn').onclick = () => $('#costs').click();
+$('#costs').onchange = async e => { const fd=new FormData(); fd.append('file', e.target.files[0]); try{ const r=await api('/api/costs',{method:'POST',body:fd}); toast(`Costos cargados: ${r.cargados}`+(r.omitidos_isbn_invalido?` (omitidos por ISBN inválido: ${r.omitidos_isbn_invalido})`:'')); }catch(x){ toast(x.message);} e.target.value=''; };
+$('#train').onclick = async () => { const r = await api('/api/classifier/train',{method:'POST'}); toast(r.entrenado?`Clasificador entrenado con ${r.ejemplos} fichas`:r.motivo); };
+(async()=>{ CFG = await api('/api/config'); renderTabs(); await loadStatus(); await loadBooks(); setInterval(loadStatus, 20000); })();
+</script>
+</body>
+</html>

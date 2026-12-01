@@ -1,0 +1,15 @@
+# Claves y credenciales
+.env
+secrets/
+*service-account*.json
+credentials*.json
+
+# Datos locales (base SQLite, fotos subidas, estado de cuota, modelo)
+data/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
