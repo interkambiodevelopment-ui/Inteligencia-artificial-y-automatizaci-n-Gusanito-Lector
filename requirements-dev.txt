@@ -1,0 +1,5 @@
+# Dependencias para ejecutar las pruebas automáticas (python -m pytest)
+-r requirements.txt
+pytest
+python-barcode  # dibuja el código de barras de las portadas de prueba
+httpx           # cliente que usa la API de pruebas de FastAPI/Starlette

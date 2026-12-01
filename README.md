@@ -78,5 +78,8 @@ categoría y público del modo local con los datos de la propia librería.
 ## Pruebas
 
 ```bash
+pip install -r requirements-dev.txt
 python -m pytest -q
 ```
+Funcionan en Linux, Windows y macOS. No usan las claves del `.env` ni Google Drive
+(se desactivan al iniciar las pruebas), así que no gastan cuota de IA.
