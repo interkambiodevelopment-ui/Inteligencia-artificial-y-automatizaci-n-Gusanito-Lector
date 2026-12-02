@@ -13,8 +13,8 @@
   #prov { margin-left:auto; font-size:13px; display:flex; flex-wrap:wrap; gap:6px; }
   .pill { padding:2px 9px; border-radius:99px; font-size:12px; background:rgba(255,255,255,.18); }
   .pill.on { background:#d6f5e3; color:#14532d; } .pill.off { background:#fde8c8; color:#7a4a05; }
-  main { max-width:1100px; margin:0 auto; padding:16px; display:grid; gap:16px; grid-template-columns: 1fr; }
-  @media (min-width: 900px) { main { grid-template-columns: 380px 1fr; align-items:start; } }
+  main { max-width:1100px; margin:0 auto; padding:16px; display:grid; gap:16px; grid-template-columns: minmax(0,1fr); }
+  @media (min-width: 900px) { main { grid-template-columns: 380px minmax(0,1fr); align-items:start; } }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
   h2 { font-size:15px; margin:0 0 10px; }
   button, .btn { font:inherit; border:1px solid var(--green); background:var(--green); color:#fff; padding:8px 14px; border-radius:8px; cursor:pointer; }
@@ -23,17 +23,36 @@
   button:disabled { opacity:.5; cursor:default; }
   .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
   label.opt { display:flex; gap:6px; align-items:center; font-size:14px; }
-  .drop { border:2px dashed var(--line); border-radius:10px; padding:16px; text-align:center; color:var(--muted); margin-bottom:10px; }
+  .drop { border:2px dashed var(--line); border-radius:10px; padding:8px 10px; text-align:center; color:var(--muted); font-size:13px; margin-bottom:8px; }
   .tabs { display:flex; gap:6px; margin:12px 0 8px; flex-wrap:wrap; }
   .tab { padding:4px 11px; border-radius:99px; border:1px solid var(--line); background:#fff; cursor:pointer; font-size:13px; }
   .tab.on { background:var(--ink); color:#fff; border-color:var(--ink); }
-  .item { display:flex; gap:10px; padding:8px; border:1px solid var(--line); border-radius:10px; margin-bottom:8px; cursor:pointer; background:#fff; }
+  .tab .n { opacity:.65; margin-left:4px; }
+  .search { margin-bottom:8px; }
+  /* la bandeja tiene su propio scroll: la página no crece con cada libro */
+  #list { max-height:65vh; overflow-y:auto; margin:0 -4px; padding:0 4px; overscroll-behavior:contain; }
+  @media (min-width: 900px) {
+    .col-izq { position:sticky; top:16px; height:calc(100vh - 32px); display:flex; flex-direction:column; }
+    .col-izq .bandeja { flex:1; min-height:0; display:flex; flex-direction:column; }
+    .col-izq #list { max-height:none; flex:1; min-height:120px; }
+  }
+  details.subir > summary { cursor:pointer; list-style:none; font-weight:650; font-size:15px; }
+  details.subir > summary::-webkit-details-marker { display:none; }
+  details.subir > summary::after { content:'▾'; float:right; color:var(--muted); }
+  details.subir:not([open]) > summary::after { content:'▸'; }
+  details.subir[open] > summary { margin-bottom:10px; }
+  .item { display:flex; gap:9px; padding:6px 8px; border:1px solid var(--line); border-radius:9px; margin-bottom:6px; cursor:pointer; background:#fff; align-items:center; }
   .item:hover, .item.sel { border-color:var(--green); background:#f3faf6; }
-  .item img { width:46px; height:62px; object-fit:cover; border-radius:5px; background:#eee; flex:none; }
-  .item .t { font-weight:600; font-size:14px; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+  .item img { width:34px; height:46px; object-fit:cover; border-radius:4px; background:#eee; flex:none; }
+  .item .t { font-weight:600; font-size:13px; line-height:1.3; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+  .item .meta { font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
+  .item .chip { font-size:10.5px; padding:0 7px; }
+  .mas { width:100%; margin:4px 0 2px; }
+  .row.compact { gap:6px; } .row.compact button, .bandeja .row .btn, .bandeja .row button { padding:6px 11px; font-size:14px; }
   .chip { display:inline-block; font-size:11px; padding:1px 8px; border-radius:99px; margin-right:4px; }
   .s-procesando,.s-nuevo { background:var(--blue-bg); color:var(--blue); } .s-revisar { background:var(--amber-bg); color:var(--amber); }
-  .s-aprobado { background:#d6f5e3; color:#14532d; } .s-error { background:var(--red-bg); color:var(--red); }
+  .s-aprobado { background:#d6f5e3; color:#14532d; } .s-esperando { background:#fff1cc; color:#7a5200; }
+  .espera { background:#fff8e1; border:1px solid #f0d58a; color:#6b4a00; padding:8px 10px; border-radius:8px; margin:8px 0; } .s-error { background:var(--red-bg); color:var(--red); }
   .muted { color:var(--muted); font-size:13px; }
   .grid { display:grid; gap:10px; grid-template-columns: 1fr 1fr; } .full { grid-column:1/-1; }
   label.f { display:block; font-size:12px; color:var(--muted); margin-bottom:2px; }
@@ -53,28 +72,28 @@
   <div id="prov"></div>
 </header>
 <main>
-  <section>
-    <div class="card">
-      <h2>1 · Subir fotos</h2>
+  <section class="col-izq">
+    <details class="card subir" id="subir" open>
+      <summary>1 · Subir fotos</summary>
       <div class="drop">Foto de la <b>portada</b> y la <b>contraportada</b> (donde está el código de barras)</div>
       <input type="file" id="files" accept="image/*" multiple>
-      <div class="row" style="margin:10px 0">
-        <label class="opt"><input type="radio" name="modo" value="uno" checked style="width:auto"> Todas las fotos son de un libro</label>
+      <div class="row" style="margin:8px 0;gap:4px 14px">
+        <label class="opt"><input type="radio" name="modo" value="uno" checked style="width:auto"> Un solo libro</label>
         <label class="opt"><input type="radio" name="modo" value="cada" style="width:auto"> Cada foto es un libro</label>
       </div>
-      <button id="up">Generar fichas</button>
-      <div class="row" style="margin-top:12px">
+      <div class="row compact">
+        <button id="up">Generar fichas</button>
         <button class="ghost" id="drive" hidden>Sincronizar Drive</button>
-        <button class="ghost" id="costsBtn">Subir costos (CSV)</button>
+        <button class="ghost" id="costsBtn" title="CSV con columnas isbn, costo, precio_lista">Subir costos</button>
         <input type="file" id="costs" accept=".csv" hidden>
       </div>
-      <div class="muted" style="margin-top:6px">Costos CSV: columnas <code>isbn,costo,precio_lista</code></div>
-    </div>
-    <div class="card" style="margin-top:16px">
-      <h2>2 · Bandeja</h2>
+    </details>
+    <div class="card bandeja" style="margin-top:16px">
+      <h2>2 · Bandeja <span class="muted" id="total"></span></h2>
       <div class="row"><a class="btn ghost" style="text-decoration:none;padding:6px 12px;border:1px solid var(--green);border-radius:8px;color:var(--green)" href="/api/export.csv">⬇ CSV de aprobados</a>
       <button class="ghost" id="train" title="Aprende de las fichas aprobadas">Entrenar clasificador</button></div>
       <div class="tabs" id="tabs"></div>
+      <input class="search" id="buscar" type="search" placeholder="🔍 Buscar por título, autor o ISBN">
       <div id="list"></div>
     </div>
   </section>
@@ -83,8 +102,9 @@
 <div id="toast"></div>
 <script>
 const $ = s => document.querySelector(s);
-let CFG = {categorias:[], publicos:[], moneda:'S/'}, books = [], filter = '', sel = null;
-const LABEL = {nuevo:'En cola', procesando:'Procesando…', revisar:'Por revisar', aprobado:'Aprobado', error:'Error'};
+let CFG = {categorias:[], publicos:[], moneda:'S/'}, books = [], filter = '', sel = null, query = '', limite = 30;
+const PASO = 30;  // la bandeja muestra los libros de a poco
+const LABEL = {nuevo:'En cola', procesando:'Procesando…', revisar:'Por revisar', aprobado:'Aprobado', error:'Error', esperando:'En espera de IA'};
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function toast(t){ const e=$('#toast'); e.textContent=t; e.style.display='block'; clearTimeout(e._t); e._t=setTimeout(()=>e.style.display='none',2600); }
 async function api(url, opt){ const r = await fetch(url, opt); if(!r.ok){ let m=r.statusText; try{ m=(await r.json()).detail||m }catch{} throw new Error(m);} return r.json(); }
@@ -96,25 +116,40 @@ async function loadStatus(){
   }catch{}
 }
 async function loadBooks(){
-  books = await api('/api/books' + (filter ? '?estado='+filter : ''));
-  renderList();
+  books = await api('/api/books');  // se filtran aquí para poder mostrar los contadores
+  renderTabs(); renderList();
   if (sel){ const b = books.find(x=>x.id===sel); if (b && (b.status!=='procesando' && b.status!=='nuevo') && $('#detail').dataset.id!==String(sel)+b.status+(b.updated_at)) renderDetail(b); }
-  if (books.some(b=>['nuevo','procesando'].includes(b.status))) setTimeout(()=>{loadBooks();loadStatus();}, 3000);
+  clearTimeout(window._poll);
+  if (books.some(b=>['nuevo','procesando'].includes(b.status))) window._poll = setTimeout(()=>{loadBooks();loadStatus();}, 1500);
+  else if (books.some(b=>b.status==='esperando')) window._poll = setTimeout(()=>{loadBooks();loadStatus();}, 15000);
 }
+const TABS = [['','Todos'],['revisar','Por revisar'],['aprobado','Aprobados'],['curso','En proceso'],['esperando','En espera'],['error','Con error']];
+const enTab = (b, k) => !k || (k==='curso' ? ['nuevo','procesando'].includes(b.status) : b.status===k);
 function renderTabs(){
-  const t=[['','Todos'],['revisar','Por revisar'],['aprobado','Aprobados'],['error','Con error']];
-  $('#tabs').innerHTML = t.map(([k,l])=>`<span class="tab ${filter===k?'on':''}" data-k="${k}">${l}</span>`).join('');
-  document.querySelectorAll('.tab').forEach(e=>e.onclick=()=>{filter=e.dataset.k;renderTabs();loadBooks();});
+  // las pestañas vacías se ocultan (salvo «Todos» y la que está elegida)
+  $('#tabs').innerHTML = TABS.map(([k,l])=>{ const n = books.filter(b=>enTab(b,k)).length;
+    return (k && !n && filter!==k) ? '' : `<span class="tab ${filter===k?'on':''}" data-k="${k}">${l}<span class="n">${n}</span></span>`; }).join('');
+  $('#total').textContent = books.length ? `· ${books.length} libro(s)` : '';
+  document.querySelectorAll('.tab').forEach(e=>e.onclick=()=>{ filter=e.dataset.k; limite=PASO; renderTabs(); renderList(); $('#list').scrollTop=0; });
+}
+const norm = t => String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+function visibles(){
+  const q = norm(query.trim());
+  return books.filter(b => enTab(b, filter) && (!q || norm([b.ficha?.titulo_comercial, b.ficha?.titulo, b.ficha?.autor, b.isbn, b.ficha?.isbn, '#'+b.id].join(' ')).includes(q)));
 }
 function renderList(){
-  $('#list').innerHTML = books.length ? books.map(b=>`
-    <div class="item ${b.id===sel?'sel':''}" data-id="${b.id}">
-      ${b.photos.length?`<img src="/api/photos/${b.photos[0]}">`:'<img>'}
-      <div style="min-width:0"><div class="t">${esc(b.ficha?.titulo_comercial || b.ficha?.titulo || 'Libro #'+b.id)}</div>
-      <div class="muted">${esc(b.ficha?.autor||'')}</div>
-      <span class="chip s-${b.status}">${LABEL[b.status]||b.status}</span>${b.provider?`<span class="chip" style="background:#eee">${esc(b.provider)}</span>`:''}</div>
-    </div>`).join('') : '<div class="muted">Aún no hay libros.</div>';
-  document.querySelectorAll('.item').forEach(e=>e.onclick=()=>{ sel=+e.dataset.id; renderList(); const b=books.find(x=>x.id===sel); renderDetail(b); });
+  const lista = visibles(), mostrar = lista.slice(0, limite);
+  const vacio = books.length ? 'No hay libros que coincidan.' : 'Aún no hay libros.';
+  $('#list').innerHTML = (mostrar.length ? mostrar.map(b=>`
+    <div class="item ${b.id===sel?'sel':''}" data-id="${b.id}" title="Libro #${b.id}">
+      ${b.photos.length?`<img loading="lazy" src="/api/photos/${b.photos[0]}">`:'<img>'}
+      <div style="min-width:0;flex:1"><div class="t">${esc(b.ficha?.titulo_comercial || b.ficha?.titulo || 'Libro #'+b.id)}</div>
+      <div class="meta"><span class="chip s-${b.status}">${LABEL[b.status]||b.status}</span>${b.provider?`<span class="chip" style="background:#eee">${esc(b.provider)}</span>`:''}${esc(b.ficha?.autor||'')}</div></div>
+    </div>`).join('') : `<div class="muted">${vacio}</div>`)
+    + (lista.length > limite ? `<button class="ghost mas" id="mas">Mostrar más (${lista.length - limite} restantes)</button>` : '');
+  document.querySelectorAll('.item').forEach(e=>e.onclick=()=>{ sel=+e.dataset.id; renderList(); renderDetail(books.find(x=>x.id===sel));
+    if (innerWidth < 900) $('#detail').scrollIntoView({behavior:'smooth'}); });
+  const m = $('#mas'); if (m) m.onclick = () => { limite += PASO; const y=$('#list').scrollTop; renderList(); $('#list').scrollTop=y; };
 }
 function field(label, id, val, conf, type='text', extra=''){
   const low = ['baja','vacío'].includes(conf);
@@ -126,15 +161,16 @@ function renderDetail(b){
   const photos = b.photos.map(p=>`<img src="/api/photos/${p}">`).join('');
   if (!b.ficha){
     el.innerHTML = `<div class="card"><div class="photos">${photos}</div><span class="chip s-${b.status}">${LABEL[b.status]}</span>
-      ${b.error?`<p style="color:var(--red)">${esc(b.error)}</p>`:'<p class="muted">Procesando… esto tarda unos segundos.</p>'}
-      <button class="ghost" onclick="reprocess(${b.id})">Reintentar</button></div>`; return;
+      ${b.status==='esperando'?`<div class="espera">⏳ ${esc(b.error||'Esperando a que alguna IA esté disponible.')}</div>`:b.error?`<p style="color:var(--red)">${esc(b.error)}</p>`:'<p class="muted">Procesando… esto tarda unos segundos.</p>'}
+      <button class="ghost" onclick="reprocess(${b.id})">${b.status==='esperando'?'Reintentar ahora':'Reintentar'}</button></div>`; return;
   }
   const f = b.ficha, c = f.confianza || {};
   const opts = (arr, v) => (arr.includes(v) ? '' : '<option value="" selected>— elegir —</option>') + arr.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('');
   const lowSel = k => ['baja','vacío'].includes(c[k]) ? 'low' : '';
   el.innerHTML = `<div class="card">
     <div class="photos">${photos}</div>
-    <div class="row" style="margin-bottom:8px"><span class="chip s-${b.status}">${LABEL[b.status]}</span><span class="chip" style="background:#eee">IA: ${esc(b.provider)}</span>${f.es_grupo?`<span class="chip" style="background:#e3ecff;color:#1d3f8a" title="${esc((f.titulos_grupo||[]).join(' · '))}">📚 Grupo de ${(f.titulos_grupo||[]).length} libros</span>`:''}${(f.fuentes_datos||[]).map(s=>`<span class="chip" style="background:#eee">${esc(s)}</span>`).join('')}</div>
+    ${b.status==='esperando'?`<div class="espera">⏳ ${esc(b.error||'')} Mientras tanto se muestra la ficha anterior.</div>`:''}
+    <div class="row" style="margin-bottom:8px"><span class="chip s-${b.status}">${LABEL[b.status]}</span>${b.provider==="reutilizada"?`<span class="chip" style="background:#e6f6ec;color:#14532d" title="Copiada de otro libro con el mismo ISBN">♻️ Reutilizada del libro #${esc(String(f.reutilizada_de||""))}</span>`:`<span class="chip" style="background:#eee">IA: ${esc(b.provider)}</span>`}${f.es_grupo?`<span class="chip" style="background:#e3ecff;color:#1d3f8a" title="${esc((f.titulos_grupo||[]).join(' · '))}">📚 Grupo de ${(f.titulos_grupo||[]).length} libros</span>`:''}${(f.fuentes_datos||[]).map(s=>`<span class="chip" style="background:#eee">${esc(s)}</span>`).join('')}</div>
     <div class="grid">
       <div class="full">${field('Título comercial','f_titulo_comercial',f.titulo_comercial,c.titulo_comercial,'text','maxlength="150"')}</div>
       <div class="full ${lowSel('descripcion')}"><label class="f">Descripción${lowSel('descripcion')?'<span class="tag">⚠ revisar</span>':''}</label><textarea id="f_descripcion">${esc(f.descripcion)}</textarea></div>
@@ -189,6 +225,10 @@ $('#drive').onclick = async () => { try{ const r = await api('/api/drive/sync',{
 $('#costsBtn').onclick = () => $('#costs').click();
 $('#costs').onchange = async e => { const fd=new FormData(); fd.append('file', e.target.files[0]); try{ const r=await api('/api/costs',{method:'POST',body:fd}); toast(`Costos cargados: ${r.cargados}`+(r.omitidos_isbn_invalido?` (omitidos por ISBN inválido: ${r.omitidos_isbn_invalido})`:'')); }catch(x){ toast(x.message);} e.target.value=''; };
 $('#train').onclick = async () => { const r = await api('/api/classifier/train',{method:'POST'}); toast(r.entrenado?`Clasificador entrenado con ${r.ejemplos} fichas`:r.motivo); };
+// «Subir fotos» se puede plegar para dejar más espacio a la bandeja (se recuerda)
+const subir = $('#subir'); if (localStorage.getItem('gl_subir') === '0') subir.open = false;
+subir.ontoggle = () => localStorage.setItem('gl_subir', subir.open ? '1' : '0');
+$('#buscar').oninput = e => { query = e.target.value; limite = PASO; renderList(); $('#list').scrollTop = 0; };
 (async()=>{ CFG = await api('/api/config'); renderTabs(); await loadStatus(); await loadBooks(); setInterval(loadStatus, 20000); })();
 </script>
 </body>
