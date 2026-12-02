@@ -7,6 +7,7 @@ import time
 import requests
 
 from .. import config
+from ..net import post_with_deadline
 from ..imgutil import prepare_jpeg
 from ..quota import ProviderError, QuotaExceeded, model_state, seconds_until_daily_reset
 from .prompt import GEMINI_SCHEMA, build_prompt
@@ -33,7 +34,7 @@ class GeminiProvider:
         parts = [{"text": build_prompt(hints, config.MAX_TITLE)}]
         for img in images[:4]:
             parts.append(
-                {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(prepare_jpeg(img)).decode()}}
+                {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(prepare_jpeg(img, max_side=1280)).decode()}}
             )
         body = {
             "contents": [{"role": "user", "parts": parts}],
@@ -44,44 +45,54 @@ class GeminiProvider:
             },
         }
         # Un modelo saturado responde 500/503 ("high demand") o se queda colgado sin responder.
-        # En ambos casos se reintenta el principal (solo si fue 503) y luego se prueban los
-        # modelos de respaldo antes de pasar al siguiente proveedor de la cadena.
+        # Para que la respuesta sea rápida y pareja: un solo intento por modelo (sin reintentos),
+        # esperas cortas y, si falla, el modelo queda en pausa un buen rato para que los
+        # siguientes libros vayan directo a uno que funciona.
         modelos = [config.GEMINI_MODEL] + [m for m in config.GEMINI_FALLBACK_MODELS if m != config.GEMINI_MODEL]
         estado = model_state()
+        pausa = config.SATURADO_PAUSA_MIN * 60
+        fin = time.monotonic() + config.GEMINI_PRESUPUESTO  # tiempo máximo para Gemini en total
         avisos, tipos = [], set()
         r, primero, ok = None, True, False
+        seguidos = 0  # modelos saturados seguidos en esta consulta
         for modelo in modelos:
             clave = f"gemini:{modelo}"
             if not estado.available(clave):
-                tipos.add("pausado")  # sin cuota o saturado hace poco: no se vuelve a llamar
+                # sin cuota o saturado hace poco: no se vuelve a llamar
+                tipos.add("pausado_cuota" if estado.reason(clave) == "sin cuota" else "pausado")
                 continue
+            restante = fin - time.monotonic()
+            if restante < 5:
+                avisos.append(f"Gemini: se agotó el tiempo máximo ({config.GEMINI_PRESUPUESTO:g} s); paso al siguiente proveedor")
+                tipos.add("saturado")
+                break
+            # el primero espera GEMINI_TIMEOUT; los respaldos, como mucho 15 s (y nunca más que el presupuesto restante)
+            limite = min(config.GEMINI_TIMEOUT if primero else min(config.GEMINI_TIMEOUT, 15), restante)
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent"
-            r = None
-            for espera in ((3, 8, None) if primero else (None,)):
-                try:
-                    r = requests.post(
-                        url,
-                        headers={"x-goog-api-key": config.GEMINI_API_KEY, "Content-Type": "application/json"},
-                        json=body,
-                        # el primero espera GEMINI_TIMEOUT; los respaldos, como mucho 20 s (si se cuelgan, al siguiente)
-                        timeout=(10, config.GEMINI_TIMEOUT if primero else min(config.GEMINI_TIMEOUT, 20)),
-                    )
-                except requests.Timeout:
-                    r = None  # colgado: no se reintenta el mismo modelo, se pasa al siguiente
-                    break
-                except requests.RequestException as e:
-                    raise ProviderError(f"Gemini sin conexión: {e}")
-                if r.status_code not in (500, 503) or espera is None:
-                    break
-                time.sleep(espera)
+            try:
+                r = post_with_deadline(
+                    url,
+                    limite,
+                    headers={"x-goog-api-key": config.GEMINI_API_KEY, "Content-Type": "application/json"},
+                    json=body,
+                )
+            except requests.Timeout:
+                r = None  # colgado o lento: se pasa al siguiente modelo
+            except requests.RequestException as e:
+                raise ProviderError(f"Gemini sin conexión: {e}")
             primero = False
 
             if r is None or r.status_code in (500, 503):
                 motivo = "no respondió a tiempo" if r is None else f"HTTP {r.status_code}"
-                estado.block(clave, 300, f"saturado ({motivo})")
-                avisos.append(f"Gemini: modelo {modelo} saturado ({motivo}), en pausa 5 min")
+                estado.block(clave, pausa, f"saturado ({motivo})")
+                avisos.append(f"Gemini: modelo {modelo} saturado ({motivo}), en pausa {config.SATURADO_PAUSA_MIN} min")
                 tipos.add("saturado")
+                seguidos += 1
+                if seguidos >= config.SATURADOS_SEGUIDOS:
+                    avisos.append(f"Gemini: {seguidos} modelos seguidos saturados; paso al siguiente proveedor")
+                    break
                 continue
+            seguidos = 0
             if r.status_code == 429:
                 # la cuota gratuita es POR MODELO (p. ej. 20 consultas/día): se pausa ese modelo y se prueba otro
                 espera_cuota = _retry_seconds(r.text)
@@ -98,11 +109,13 @@ class GeminiProvider:
             break
 
         if not ok:
-            if tipos and tipos <= {"cuota", "pausado"}:
-                # todos sin cuota: se pausa Gemini hasta que el primer modelo vuelva a estar disponible
-                espera_min = min((estado.remaining(f"gemini:{m}") for m in modelos), default=65)
-                raise QuotaExceeded("Gemini: todos los modelos sin cuota", max(espera_min, 60))
-            raise ProviderError(" · ".join(avisos) or "Gemini: ningún modelo disponible", block_seconds=60)
+            # Gemini queda en pausa hasta que el primer modelo vuelva a estar disponible
+            espera_min = max(min((estado.remaining(f"gemini:{m}") for m in modelos), default=60), 30)
+            if tipos and tipos <= {"cuota", "pausado_cuota"}:
+                raise QuotaExceeded("Gemini: todos los modelos sin cuota por hoy", espera_min)
+            if tipos and tipos <= {"pausado", "pausado_cuota"}:
+                raise ProviderError("Gemini: todos los modelos en pausa (saturados o sin cuota)", block_seconds=espera_min)
+            raise ProviderError(" · ".join(avisos) or "Gemini: ningún modelo disponible", block_seconds=espera_min)
         if modelo != modelos[0]:
             avisos.append(f"Gemini: se usó el modelo de respaldo {modelo}")
         if r.status_code in (401, 403):
