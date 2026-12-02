@@ -2,8 +2,10 @@
 import csv
 import io
 import re
+import threading
 import time
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import List
 
@@ -15,8 +17,28 @@ from . import classifier, config, db, drive, isbn as isbnlib, pipeline
 from .providers import build_chain
 from .taxonomy import CATEGORIAS, PUBLICOS
 
-app = FastAPI(title="Gusanito Lector – Fichas con IA")
+def _cola_de_reintentos():
+    """Proceso de fondo: reintenta los libros que quedaron 'esperando' porque ninguna IA respondía."""
+    # libros que quedaron a medias si el servidor se reinició mientras procesaba
+    for book_id in db.stuck_processing():
+        pipeline.process_book(book_id)
+    while True:
+        try:
+            for book_id in db.due_retries(time.time()):
+                pipeline.process_book(book_id)
+        except Exception:
+            pass  # nunca detener la cola
+        time.sleep(20)
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    threading.Thread(target=_cola_de_reintentos, daemon=True, name="cola-reintentos").start()
+    yield
+
+
 db.init()
+app = FastAPI(title="Gusanito Lector – Fichas con IA", lifespan=lifespan)
 STATIC = Path(__file__).resolve().parent.parent / "static"
 MAX_BYTES = 15 * 1024 * 1024
 
@@ -133,7 +155,8 @@ def unapprove(book_id: int):
 def reprocess(book_id: int, background: BackgroundTasks):
     if not db.get_book(book_id):
         raise HTTPException(404)
-    background.add_task(pipeline.process_book, book_id)
+    # «Reprocesar» pide una ficha NUEVA con IA: no se reutiliza la de otro libro con el mismo ISBN
+    background.add_task(pipeline.process_book, book_id, reuse=False)
     return {"ok": True}
 
 
@@ -201,7 +224,23 @@ def drive_sync(background: BackgroundTasks):
         raise HTTPException(502, f"Error al sincronizar con Drive: {e}")
     for i in ids:
         background.add_task(pipeline.process_book, i)
-    return {"nuevos": ids}
+    # limpieza automática de «Con ficha» (como máximo una vez cada 24 h); un fallo no afecta a la sincronización
+    try:
+        limpieza = drive.cleanup_if_due()
+    except Exception as e:
+        limpieza = {"limpiadas": 0, "errores": 0, "aviso": f"no se pudo limpiar: {e}"}
+    return {"nuevos": ids, "limpieza": limpieza}
+
+
+@app.post("/api/drive/cleanup")
+def drive_cleanup():
+    """Manda a la papelera de Drive las fotos de «Con ficha» con más de GL_DRIVE_RETENTION_DAYS días."""
+    if not drive.configured():
+        raise HTTPException(409, "Drive no está configurado. Ver README.")
+    try:
+        return drive.cleanup()
+    except Exception as e:
+        raise HTTPException(502, f"Error al limpiar Drive: {e}")
 
 
 @app.post("/api/classifier/train")
