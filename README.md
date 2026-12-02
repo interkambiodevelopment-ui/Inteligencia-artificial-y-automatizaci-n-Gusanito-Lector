@@ -47,6 +47,9 @@ Las variables definidas en el sistema tienen prioridad sobre el `.env`.
 | `GL_CURRENCY` | Símbolo de moneda | `S/` |
 | `GL_MAX_TITLE` | Largo máximo del título | `100` |
 | `GL_LOOKUP` | `0` para desactivar la consulta por ISBN | `1` |
+| `GL_DRIVE_MOVE_DONE` | `1` mueve las fotos de Drive a «Con ficha» al terminar la ficha; `0` las deja donde están | `1` |
+| `GL_DRIVE_DONE_FOLDER` | Nombre de la subcarpeta de fotos ya procesadas | `Con ficha` |
+| `GL_DRIVE_RETENTION_DAYS` | Días en «Con ficha» antes de mandarlas a la papelera de Drive; `0` = nunca | `30` |
 
 ## Costos y precio
 
@@ -56,14 +59,36 @@ Si hay `precio_lista` se usa ese; si solo hay `costo`, el precio es `costo × (1
 ## Google Drive
 
 1. Crear una cuenta de servicio en Google Cloud, activar la API de Drive y descargar su JSON.
-2. Compartir la carpeta de Drive con el correo de esa cuenta (permiso de lector).
+2. Compartir la carpeta de Drive con el correo de esa cuenta como **Editor** (no Lector):
+   el sistema necesita escribir para mover las fotos a «Con ficha» y mandarlas a la papelera.
 3. Definir `GOOGLE_APPLICATION_CREDENTIALS=/ruta/cuenta.json` y `GL_DRIVE_FOLDER_ID=<id de la carpeta>`.
 4. Botón **Sincronizar Drive** (o llamar a `POST /api/drive/sync` cada 2 min con cron).
 
-Convención: una foto suelta = un libro (ideal: la contraportada con el código de barras).
-Una subcarpeta = un libro con varias fotos (la primera = portada).
+Convención de carpetas:
 
-> La integración con Drive está escrita pero **no se pudo probar con una cuenta real** en el desarrollo.
+```
+Fotos_Libros/            ← GL_DRIVE_FOLDER_ID
+├── contra_123.jpg       ← una foto suelta = un libro (ideal: la contraportada con el código de barras)
+├── Libro de cuentos/    ← una subcarpeta = un libro con varias fotos (la primera = portada)
+└── Con ficha/           ← fotos ya procesadas; la sincronización la ignora
+```
+
+- **Al terminar una ficha** (estado «revisar»), las fotos de ese libro se mueven a `Con ficha`.
+  La carpeta se crea sola si no existe. Si el libro termina en error, no se mueve nada. Si mover falla
+  (permisos, red), la ficha se genera igual y la bitácora muestra *«Drive: no se pudieron mover las fotos…»*.
+  Reprocesar un libro no vuelve a mover sus fotos. Las subcarpetas de libro quedan vacías y se pueden borrar a mano.
+- **Limpieza a los 30 días** (`GL_DRIVE_RETENTION_DAYS`): las fotos que el sistema movió hace más de
+  ese plazo van a la **papelera** de Drive, nunca se borran definitivamente, así que aún se pueden recuperar
+  desde allí. Nunca se tocan archivos que alguien puso a mano en `Con ficha`. Se ejecuta sola una vez
+  al día al sincronizar, o con `POST /api/drive/cleanup`, que devuelve `{"limpiadas": n, "errores": m}`.
+- Las fotos ya están copiadas en `data/uploads`, así que mover o limpiar en Drive **no afecta** a las fichas.
+- **Si las fotos las sube otra persona** (por ejemplo, desde su celular), el dueño de cada archivo es quien
+  lo subió. Mover y mandar a la papelera depende de los permisos de la carpeta compartida. En carpetas
+  de «Mi unidad», Drive puede negar la papelera a quien no es dueño del archivo (error 403: esas fotos se
+  saltan y se reintentan en la siguiente limpieza). **Hay que confirmarlo con la cuenta real.**
+
+> La importación de fotos funciona con la cuenta real. Mover a «Con ficha» y la limpieza
+> **no se pudieron probar con una cuenta real**, solo con un Drive simulado en las pruebas automáticas.
 
 ## Salida a Marketplace
 
