@@ -1,9 +1,10 @@
 """Pipeline completo: fotos -> ISBN -> metadatos -> proveedor de IA (con fallback) -> ficha."""
 import re
+import time
 from pathlib import Path
 from typing import Optional
 
-from . import barcode, config, db, isbn as isbnlib, lookup, price
+from . import barcode, config, db, drive, isbn as isbnlib, lookup, price
 from .providers import build_chain
 from .providers.local import LocalProvider
 from .quota import ProviderError, QuotaExceeded, QuotaManager
@@ -12,15 +13,30 @@ from .taxonomy import CATEGORIAS, PUBLICOS
 quota = QuotaManager()
 
 
-def run_chain(images, hints, chain=None, qm=None):
+class AllProvidersBusy(Exception):
+    """Ninguna IA externa respondió (saturadas o sin cuota) y no se permite usar el modo local."""
+
+    def __init__(self, retry_in: float, log: list):
+        super().__init__("Todas las IAs están saturadas o sin cuota")
+        self.retry_in = retry_in
+        self.log = log
+
+
+def run_chain(images, hints, chain=None, qm=None, allow_local=True):
     """Prueba los proveedores en orden. Si uno agota su cuota, lo pausa y sigue con el
-    siguiente. Devuelve (resultado, nombre_proveedor, bitácora)."""
+    siguiente. Devuelve (resultado, nombre_proveedor, bitácora).
+    Con allow_local=False, si ninguna IA externa responde se lanza AllProvidersBusy
+    (el libro queda en espera y se reintenta) en vez de usar el modo local."""
     chain = chain or build_chain()
     qm = qm or quota
     log = []
+    externos = [p for p in chain if p.name != "local"]
     for p in chain:
+        if p.name == "local" and not allow_local and externos:
+            pausas = [qm.remaining(e.name) for e in externos if qm.remaining(e.name) > 0]
+            raise AllProvidersBusy(min(pausas) if pausas else 0, log)
         if p.name != "local" and not qm.available(p.name):
-            log.append(f"{p.name}: en pausa por cuota")
+            log.append(f"{p.name}: en pausa (saturado o sin cuota)")
             continue
         try:
             result = p.generate(images, hints)
@@ -37,6 +53,12 @@ def run_chain(images, hints, chain=None, qm=None):
             log.append(f"{p.name}: error inesperado ({type(e).__name__}: {e})")
     # no debería ocurrir (local no falla), pero por seguridad
     return LocalProvider().generate(images, hints), "local", log + ["local: último recurso"]
+
+
+def retry_delay(pausa_proveedores: float, attempts: int) -> float:
+    """Cuándo reintentar: cuando termine la pausa más corta, con espera creciente (1, 2, 4… min), máx. 15 min."""
+    espera = min(60 * (2 ** max(attempts - 1, 0)), 900)
+    return max(60.0, min(max(pausa_proveedores, espera), 900.0))
 
 
 def _compose_description(body: str, f: dict) -> str:
@@ -222,8 +244,25 @@ def build_ficha(ai: dict, meta: dict, isbn: Optional[str], provider: str) -> dic
     return f
 
 
-def process_book(book_id: int, chain=None, qm=None):
+def _mover_fotos_drive(book_id: int):
+    """Si la ficha quedó lista y el libro vino de Drive, mueve sus fotos a «Con ficha».
+    Un fallo aquí nunca afecta a la ficha: solo deja una línea en la bitácora."""
+    try:
+        b = db.get_book(book_id)
+        if not b or b.get("source") != "drive" or b.get("status") != "revisar":
+            return
+        if not (config.DRIVE_MOVE_DONE and drive.configured()):
+            return
+        linea = drive.move_book_photos(book_id)
+    except Exception as e:
+        linea = f"Drive: no se pudieron mover las fotos ({e})"
+    if linea:
+        db.append_log(book_id, linea)
+
+
+def process_book(book_id: int, chain=None, qm=None, reuse: bool = True):
     db.set_status(book_id, "procesando")
+    t0 = time.time()
     try:
         images = [Path(p["path"]).read_bytes() for p in db.photos(book_id)]
         if not images:
@@ -234,19 +273,64 @@ def process_book(book_id: int, chain=None, qm=None):
         if not isbn:
             # último intento: ISBN impreso en el texto (OCR) lo resuelve el proveedor local si hace falta
             log.append("No se pudo leer el código de barras")
+        # Reutilizar: si ese ISBN ya tiene una ficha buena, se copia al instante (sin IA ni cuota).
+        if reuse and isbn and config.REUSAR_ISBN:
+            previa = db.ficha_por_isbn(isbn, book_id)
+            if previa:
+                ficha = dict(previa["ficha"])
+                ficha["isbn"] = isbn
+                pr = price.suggest(isbn)  # el precio se recalcula por si cambiaron los costos
+                ficha["precio"], ficha["precio_info"] = pr["precio"], pr
+                ficha.setdefault("confianza", {})["precio"] = pr["confianza"] if pr["precio"] is not None else "vacío"
+                ficha["proveedor"] = "reutilizada"
+                ficha["reutilizada_de"] = previa["book_id"]
+                origen = "aprobada" if previa["status"] == "aprobado" else f"generada por {previa['provider']}, sin aprobar"
+                log += [
+                    f"ISBN {isbn} ya procesado: ficha reutilizada del libro #{previa['book_id']} ({origen})",
+                    "Pulsa «Reprocesar» si prefieres generar una ficha nueva con IA",
+                    f"Tiempo: {time.time() - t0:.0f} s en total (sin IA)",
+                ]
+                db.save_ficha(book_id, ficha, "reutilizada", log)
+                db.reset_attempts(book_id)
+                db.set_status(book_id, "revisar", isbn=isbn)
+                _mover_fotos_drive(book_id)
+                return
         meta = lookup.lookup_isbn(isbn) if isbn else {}
         if isbn:
             log.append(f"ISBN {isbn}" + (f" · metadatos: {', '.join(meta.get('fuentes', []))}" if meta else " · sin metadatos en línea"))
         hints = {"isbn": isbn, "meta": meta}
-        ai, used, chain_log = run_chain(images, hints, chain, qm)
+        t_ia = time.time()
+        attempts = int((existing or {}).get("attempts") or 0)
+        # El modo local solo se usa como último recurso, tras GL_MAX_REINTENTOS intentos fallidos
+        allow_local = attempts >= config.MAX_REINTENTOS
+        try:
+            ai, used, chain_log = run_chain(images, hints, chain, qm, allow_local=allow_local)
+        except AllProvidersBusy as busy:
+            attempts += 1
+            espera = retry_delay(busy.retry_in, attempts)
+            hora = time.strftime("%H:%M", time.localtime(time.time() + espera))
+            ultimo = attempts >= config.MAX_REINTENTOS
+            db.schedule_retry(
+                book_id, time.time() + espera, attempts,
+                f"Las IAs están saturadas o sin cuota. Reintento automático a las {hora} "
+                f"(intento {attempts} de {config.MAX_REINTENTOS}"
+                + (", el siguiente usará el modo local)" if ultimo else ")"),
+            )
+            return
+        if allow_local and used == "local" and attempts:
+            chain_log.append(f"Tras {attempts} intentos sin IA disponible se usó el modo local (revisa la ficha con cuidado)")
+        db.reset_attempts(book_id)
         chain_log += list((ai or {}).get("avisos") or [])
+        t_fin = time.time()
         ficha = build_ficha(ai, meta, isbn, used)
         if ficha.get("es_grupo"):
             chain_log.append(
                 f"La foto muestra {len(ficha['titulos_grupo'])} libros distintos: se generó una ficha de grupo "
                 "(si quieres venderlos por separado, sube una foto por libro)"
             )
+        chain_log.append(f"Tiempo: {t_fin - t0:.0f} s en total ({t_fin - t_ia:.0f} s de IA)")
         db.save_ficha(book_id, ficha, used, log + chain_log)
         db.set_status(book_id, "revisar", isbn=ficha.get("isbn") or "")
+        _mover_fotos_drive(book_id)
     except Exception as e:
         db.set_status(book_id, "error", error=f"{type(e).__name__}: {e}")

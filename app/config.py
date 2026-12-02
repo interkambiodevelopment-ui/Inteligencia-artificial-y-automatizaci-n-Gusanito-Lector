@@ -28,14 +28,30 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-flash-latest")
 # Modelos de respaldo (separados por coma): se usan si el principal está saturado o sin cuota.
 # La cuota gratuita es POR MODELO, así que cada respaldo suma sus propias consultas diarias.
 GEMINI_FALLBACK_MODELS = [m.strip() for m in os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3.6-flash,gemini-3.5-flash,gemini-3-flash-preview,gemini-flash-lite-latest,gemini-3.5-flash-lite,gemini-3.1-flash-lite").split(",") if m.strip()]
-# Segundos máximos de espera por modelo antes de considerarlo saturado y probar el siguiente
-GEMINI_TIMEOUT = float(os.getenv("GEMINI_TIMEOUT", "40"))
+# Segundos máximos de espera del modelo principal antes de considerarlo saturado (los respaldos: máx. 15 s)
+GEMINI_TIMEOUT = float(os.getenv("GEMINI_TIMEOUT", "20"))
+# Segundos máximos para Gemini en total (sumando todos sus modelos) antes de pasar a OpenRouter
+GEMINI_PRESUPUESTO = float(os.getenv("GEMINI_PRESUPUESTO", "45"))
+# Minutos que un modelo saturado queda en pausa (los libros siguientes van directo a uno que funciona)
+SATURADO_PAUSA_MIN = int(os.getenv("GL_SATURADO_PAUSA_MIN", "15"))
+# Si este número de modelos SEGUIDOS de un mismo proveedor están saturados, se deja de probar
+# el resto de sus modelos y se pasa al siguiente proveedor (la saturación suele ser general)
+SATURADOS_SEGUIDOS = int(os.getenv("GL_SATURADOS_SEGUIDOS", "2"))
+
+# Si ninguna IA responde, el libro queda en espera y se reintenta solo; tras este número
+# de intentos se usa el modo local (OCR) como último recurso
+MAX_REINTENTOS = int(os.getenv("GL_MAX_REINTENTOS", "8"))
 
 # Proveedor 2 (opcional): cualquier API compatible con OpenAI que acepte imágenes
 # (Groq, OpenRouter, etc.). Ejemplo OpenRouter: https://openrouter.ai/api/v1
 OPENAI_COMPAT_BASE_URL = os.getenv("OPENAI_COMPAT_BASE_URL", "")
 OPENAI_COMPAT_API_KEY = os.getenv("OPENAI_COMPAT_API_KEY", "")
 OPENAI_COMPAT_MODEL = os.getenv("OPENAI_COMPAT_MODEL", "")
+# Segundos máximos para este proveedor en total (sumando todos sus modelos)
+OPENAI_COMPAT_PRESUPUESTO = float(os.getenv("OPENAI_COMPAT_PRESUPUESTO", "40"))
+
+# Reutilizar la ficha de un libro con el mismo ISBN ya procesado (aprobada o de IA): 1 = sí
+REUSAR_ISBN = os.getenv("GL_REUSAR_ISBN", "1") == "1"
 
 # Consulta de metadatos por ISBN (Open Library + Google Books)
 LOOKUP_ENABLED = os.getenv("GL_LOOKUP", "1") == "1"
@@ -51,5 +67,10 @@ MAX_TITLE = int(os.getenv("GL_MAX_TITLE", "100"))
 # Google Drive (cuenta de servicio con la carpeta compartida)
 DRIVE_FOLDER_ID = os.getenv("GL_DRIVE_FOLDER_ID", "")
 GOOGLE_SA_FILE = os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "")
+# Al terminar una ficha, mover sus fotos de Drive a la subcarpeta «Con ficha» (1 = sí)
+DRIVE_MOVE_DONE = os.getenv("GL_DRIVE_MOVE_DONE", "1") == "1"
+DRIVE_DONE_FOLDER = os.getenv("GL_DRIVE_DONE_FOLDER", "Con ficha")
+# Días que las fotos movidas quedan en «Con ficha» antes de ir a la papelera de Drive (0 = nunca)
+DRIVE_RETENTION_DAYS = int(os.getenv("GL_DRIVE_RETENTION_DAYS", "30"))
 
 UPLOADS.mkdir(parents=True, exist_ok=True)

@@ -8,14 +8,43 @@ from pathlib import Path
 _tmp = tempfile.mkdtemp(prefix="gl_test_")
 os.environ["GL_DATA_DIR"] = _tmp
 os.environ["GL_LOOKUP"] = "0"  # sin internet en las pruebas
-os.environ.pop("GEMINI_API_KEY", None)
+# Sin IA real ni Drive en las pruebas. Se definen VACÍAS (no se borran) porque la app carga
+# el archivo .env y este no sobrescribe variables que ya existen: así las claves reales del
+# .env nunca se usan aquí (ni se gasta cuota).
+for _var in (
+    "GEMINI_API_KEY",
+    "OPENAI_COMPAT_BASE_URL",
+    "OPENAI_COMPAT_API_KEY",
+    "OPENAI_COMPAT_MODEL",
+    "GL_DRIVE_FOLDER_ID",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+):
+    os.environ[_var] = ""
+# solo la cadena básica: proveedores extra del .env (nvidia, groq, github…) no entran en las pruebas
+os.environ["GL_PROVIDERS"] = "gemini,openai_compat,local"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
-FONT_B = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+
+def _find_font(bold: bool = False) -> str:
+    """Primera fuente TrueType disponible (Linux, Windows o macOS)."""
+    candidatos = (
+        ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "C:/Windows/Fonts/arialbd.ttf",
+         "/Library/Fonts/Arial Bold.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf"]
+        if bold else
+        ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "C:/Windows/Fonts/arial.ttf",
+         "/Library/Fonts/Arial.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf"]
+    )
+    for ruta in candidatos:
+        if Path(ruta).exists():
+            return ruta
+    raise RuntimeError("No se encontró una fuente TrueType para dibujar las portadas de prueba")
+
+
+FONT_B = _find_font(bold=True)
+FONT = _find_font()
 ISBN = "9780306406157"  # ISBN-13 con dígito verificador válido
 
 
@@ -57,6 +86,15 @@ def make_back(with_barcode=True) -> bytes:
     b = io.BytesIO()
     img.save(b, "JPEG", quality=92)
     return b.getvalue()
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _sin_claves_reales():
+    """Falla de inmediato si alguna clave real del .env llegó a la configuración de pruebas."""
+    from app import config
+
+    assert not config.GEMINI_API_KEY and not config.OPENAI_COMPAT_API_KEY, "Las pruebas no deben usar claves reales"
+    assert not config.DRIVE_FOLDER_ID and not config.GOOGLE_SA_FILE, "Las pruebas no deben usar Google Drive"
 
 
 @pytest.fixture(scope="session")

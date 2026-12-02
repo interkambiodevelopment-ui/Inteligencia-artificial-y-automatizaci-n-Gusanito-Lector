@@ -61,6 +61,10 @@ class QuotaManager:
             s = self._state.get(name)
             return not s or s["until"] <= time.time()
 
+    def reason(self, name: str) -> str:
+        with self._lock:
+            return (self._state.get(name) or {}).get("reason", "")
+
     def remaining(self, name: str) -> float:
         """Segundos que faltan para que termine la pausa (0 si está disponible)."""
         with self._lock:

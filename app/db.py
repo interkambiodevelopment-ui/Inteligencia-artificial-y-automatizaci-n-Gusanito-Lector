@@ -21,7 +21,9 @@ CREATE TABLE IF NOT EXISTS costs(isbn TEXT PRIMARY KEY, costo REAL, precio_lista
 CREATE TABLE IF NOT EXISTS corrections(
   id INTEGER PRIMARY KEY AUTOINCREMENT, book_id INTEGER, campo TEXT,
   valor_ia TEXT, valor_final TEXT, created_at TEXT);
-CREATE TABLE IF NOT EXISTS drive_seen(drive_id TEXT PRIMARY KEY, book_id INTEGER);
+CREATE TABLE IF NOT EXISTS drive_seen(
+  drive_id TEXT PRIMARY KEY, book_id INTEGER, moved_at TEXT, trashed_at TEXT);
+CREATE TABLE IF NOT EXISTS drive_meta(key TEXT PRIMARY KEY, value TEXT);
 """
 
 
@@ -44,6 +46,17 @@ def init():
     config.DATA.mkdir(parents=True, exist_ok=True)
     with conn() as c:
         c.executescript(SCHEMA)
+        # columnas añadidas después (bases de datos ya existentes)
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(books)")}
+        if "attempts" not in cols:
+            c.execute("ALTER TABLE books ADD COLUMN attempts INTEGER DEFAULT 0")
+        if "retry_at" not in cols:
+            c.execute("ALTER TABLE books ADD COLUMN retry_at REAL")
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(drive_seen)")}
+        if "moved_at" not in cols:  # cuándo se movió la foto a «Con ficha»
+            c.execute("ALTER TABLE drive_seen ADD COLUMN moved_at TEXT")
+        if "trashed_at" not in cols:  # cuándo se mandó a la papelera de Drive
+            c.execute("ALTER TABLE drive_seen ADD COLUMN trashed_at TEXT")
 
 
 # ---- libros y fotos ----
@@ -68,6 +81,34 @@ def set_status(book_id: int, status: str, error: str = None, isbn: str = None):
         if isbn is not None:
             c.execute("UPDATE books SET isbn=? WHERE id=?", (isbn, book_id))
         c.execute("UPDATE books SET status=?, error=?, updated_at=? WHERE id=?", (status, error, now(), book_id))
+
+
+def schedule_retry(book_id: int, retry_at: float, attempts: int, message: str):
+    """Deja el libro 'esperando' a que alguna IA esté disponible; se reintenta solo a la hora indicada."""
+    with conn() as c:
+        c.execute(
+            "UPDATE books SET status='esperando', error=?, attempts=?, retry_at=?, updated_at=? WHERE id=?",
+            (message, attempts, retry_at, now(), book_id),
+        )
+
+
+def reset_attempts(book_id: int):
+    with conn() as c:
+        c.execute("UPDATE books SET attempts=0, retry_at=NULL WHERE id=?", (book_id,))
+
+
+def due_retries(ts: float) -> list:
+    """Libros en espera cuyo reintento ya toca."""
+    with conn() as c:
+        return [r["id"] for r in c.execute(
+            "SELECT id FROM books WHERE status='esperando' AND (retry_at IS NULL OR retry_at<=?) ORDER BY id", (ts,)
+        )]
+
+
+def stuck_processing() -> list:
+    """Libros que quedaron 'procesando'/'nuevo' (p. ej. si el servidor se reinició a mitad)."""
+    with conn() as c:
+        return [r["id"] for r in c.execute("SELECT id FROM books WHERE status IN ('procesando','nuevo') ORDER BY id")]
 
 
 def get_book(book_id: int):
@@ -102,6 +143,17 @@ def photo_path(photo_id: int):
 
 
 # ---- fichas ----
+def append_log(book_id: int, line: str):
+    """Agrega una línea a la bitácora de la ficha."""
+    with conn() as c:
+        row = c.execute("SELECT log FROM fichas WHERE book_id=?", (book_id,)).fetchone()
+        if not row:
+            return
+        log = json.loads(row["log"]) if row["log"] else []
+        log.append(line)
+        c.execute("UPDATE fichas SET log=? WHERE book_id=?", (json.dumps(log, ensure_ascii=False), book_id))
+
+
 def save_ficha(book_id: int, ficha: dict, provider: str, log: list):
     js = json.dumps(ficha, ensure_ascii=False)
     with conn() as c:
@@ -136,6 +188,27 @@ def update_final(book_id: int, final: dict):
         if isbn is not None:
             c.execute("UPDATE books SET isbn=?, updated_at=? WHERE id=?", (isbn, now(), book_id))
     return True
+
+
+def ficha_por_isbn(isbn: str, exclude_id: int):
+    """Mejor ficha ya existente para ese ISBN: primero una APROBADA por el librero; si no hay,
+    la más reciente generada por una IA externa (nunca una del modo local ni de grupo)."""
+    if not isbn:
+        return None
+    with conn() as c:
+        rows = c.execute(
+            "SELECT b.id, b.status, f.provider, f.final_json FROM books b JOIN fichas f ON f.book_id=b.id "
+            "WHERE b.isbn=? AND b.id<>? AND f.final_json IS NOT NULL "
+            "ORDER BY (b.status='aprobado') DESC, f.updated_at DESC",
+            (isbn, exclude_id),
+        ).fetchall()
+    for r in rows:
+        ficha = json.loads(r["final_json"])
+        if ficha.get("es_grupo"):
+            continue
+        if r["status"] == "aprobado" or r["provider"] not in ("local", "reutilizada", None):
+            return {"book_id": r["id"], "status": r["status"], "provider": r["provider"], "ficha": ficha}
+    return None
 
 
 def approved_fichas() -> list:
@@ -181,3 +254,53 @@ def drive_seen(drive_id: str) -> bool:
 def mark_drive_seen(drive_id: str, book_id: int):
     with conn() as c:
         c.execute("INSERT OR IGNORE INTO drive_seen(drive_id,book_id) VALUES(?,?)", (drive_id, book_id))
+
+
+def drive_pending_move(book_id: int) -> list:
+    """Ids de Drive de las fotos del libro que todavía no se movieron a «Con ficha»."""
+    with conn() as c:
+        return [r["drive_id"] for r in c.execute(
+            "SELECT p.drive_id FROM photos p LEFT JOIN drive_seen d ON d.drive_id=p.drive_id "
+            "WHERE p.book_id=? AND p.drive_id IS NOT NULL AND d.moved_at IS NULL ORDER BY p.position,p.id",
+            (book_id,),
+        )]
+
+
+def mark_drive_moved(drive_id: str, book_id: int, when: str = None):
+    with conn() as c:
+        c.execute(
+            "INSERT INTO drive_seen(drive_id,book_id,moved_at) VALUES(?,?,?) "
+            "ON CONFLICT(drive_id) DO UPDATE SET moved_at=excluded.moved_at",
+            (drive_id, book_id, when or now()),
+        )
+
+
+def drive_due_cleanup(cutoff: str) -> list:
+    """Fotos que el sistema movió a «Con ficha» antes de `cutoff` y que aún no están en la papelera."""
+    with conn() as c:
+        return [r["drive_id"] for r in c.execute(
+            "SELECT drive_id FROM drive_seen WHERE moved_at IS NOT NULL AND moved_at<? AND trashed_at IS NULL ORDER BY moved_at",
+            (cutoff,),
+        )]
+
+
+def mark_drive_trashed(drive_id: str):
+    with conn() as c:
+        c.execute("UPDATE drive_seen SET trashed_at=? WHERE drive_id=?", (now(), drive_id))
+
+
+def meta_get(key: str):
+    with conn() as c:
+        r = c.execute("SELECT value FROM drive_meta WHERE key=?", (key,)).fetchone()
+        return r["value"] if r else None
+
+
+def meta_set(key: str, value):
+    with conn() as c:
+        if value is None:
+            c.execute("DELETE FROM drive_meta WHERE key=?", (key,))
+        else:
+            c.execute(
+                "INSERT INTO drive_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, str(value)),
+            )
