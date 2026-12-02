@@ -20,6 +20,8 @@ for _var in (
     "GOOGLE_APPLICATION_CREDENTIALS",
 ):
     os.environ[_var] = ""
+# solo la cadena básica: proveedores extra del .env (nvidia, groq, github…) no entran en las pruebas
+os.environ["GL_PROVIDERS"] = "gemini,openai_compat,local"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest

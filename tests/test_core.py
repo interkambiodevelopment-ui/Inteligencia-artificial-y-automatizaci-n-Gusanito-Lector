@@ -80,6 +80,74 @@ def test_quota_recovery(tmp_path, cover):
     assert not QuotaManager(tmp_path / "q.json").available("gemini")
 
 
+def test_retry_queue_instead_of_local(tmp_path, cover, monkeypatch):
+    """Si ninguna IA responde, el libro queda 'esperando' (no se usa el modo local) y se
+    reintenta; tras GL_MAX_REINTENTOS intentos se usa el modo local como último recurso."""
+    from app import config
+
+    db.init()
+    monkeypatch.setattr(config, "MAX_REINTENTOS", 2)
+    qm = QuotaManager(tmp_path / "q.json")
+    gem = FakeProvider("gemini", ProviderError("saturado"))
+    chain = [gem, LocalProvider()]
+    bid = db.create_book("web")
+    p = tmp_path / "foto.jpg"
+    p.write_bytes(cover)
+    db.add_photo(bid, str(p), 0)
+
+    pipeline.process_book(bid, chain, qm)  # intento 1: en espera
+    b = db.get_book(bid)
+    assert b["status"] == "esperando" and b["attempts"] == 1 and b["retry_at"] > time.time()
+    assert "Reintento automático" in b["error"] and not b["ficha"]
+    assert bid not in db.due_retries(time.time())  # todavía no toca
+    assert bid in db.due_retries(time.time() + 3600)
+
+    pipeline.process_book(bid, chain, qm)  # intento 2: sigue en espera
+    assert db.get_book(bid)["attempts"] == 2
+
+    pipeline.process_book(bid, chain, qm)  # alcanzó el máximo: modo local como último recurso
+    b = db.get_book(bid)
+    assert b["status"] == "revisar" and b["provider"] == "local" and b["attempts"] == 0
+    assert gem.calls == 3
+
+    # cuando la IA vuelve a responder, se usa normalmente
+    ok = FakeProvider("gemini", AI_OK)
+    pipeline.process_book(bid, [ok, LocalProvider()], qm)
+    assert db.get_book(bid)["provider"] == "gemini"
+
+
+def test_reuse_ficha_by_isbn(tmp_path, back):
+    """Un libro con un ISBN ya procesado reutiliza su ficha al instante, sin llamar a la IA."""
+    db.init()
+    qm = QuotaManager(tmp_path / "q.json")
+
+    def nuevo_libro():
+        bid = db.create_book("web")
+        p = tmp_path / f"contra_{bid}.jpg"
+        p.write_bytes(back)  # contraportada con código de barras del ISBN de prueba
+        db.add_photo(bid, str(p), 0)
+        return bid
+
+    a = nuevo_libro()
+    pipeline.process_book(a, [FakeProvider("gemini", AI_OK), LocalProvider()], qm)
+    fa = db.get_book(a)["ficha"]
+    fa["titulo_comercial"] = "Título corregido por el librero"
+    db.update_final(a, fa)
+    db.set_status(a, "aprobado")
+
+    b = nuevo_libro()
+    ia = FakeProvider("gemini", AI_OK)
+    pipeline.process_book(b, [ia, LocalProvider()], qm)
+    libro = db.get_book(b)
+    assert ia.calls == 0 and libro["provider"] == "reutilizada" and libro["status"] == "revisar"
+    assert libro["ficha"]["titulo_comercial"] == "Título corregido por el librero"
+    assert libro["ficha"]["reutilizada_de"] == a
+
+    # «Reprocesar» (reuse=False) genera una ficha nueva con IA
+    pipeline.process_book(b, [ia, LocalProvider()], qm, reuse=False)
+    assert ia.calls == 1 and db.get_book(b)["provider"] == "gemini"
+
+
 def test_primary_used_when_available(tmp_path, cover):
     qm = QuotaManager(tmp_path / "q.json")
     gem = FakeProvider("gemini", AI_OK)
@@ -130,10 +198,14 @@ def test_classifier_rules_and_training():
 
 
 # ---------- API de punta a punta ----------
-def test_api_end_to_end(cover, back):
+def test_api_end_to_end(cover, back, monkeypatch):
     from fastapi.testclient import TestClient
 
+    from app import config
     from app.main import app
+
+    # otras pruebas dejan fichas con el mismo ISBN: aquí se prueba la generación, no la reutilización
+    monkeypatch.setattr(config, "REUSAR_ISBN", False)
 
     c = TestClient(app)
     assert c.get("/").status_code == 200
@@ -183,3 +255,26 @@ def test_upload_validation():
 
     c = TestClient(app)
     assert c.post("/api/books", files=[("files", ("x.jpg", b"", "image/jpeg"))]).status_code == 400
+
+
+def test_corta_tras_modelos_saturados_seguidos(monkeypatch, cover):
+    """Si 2 modelos seguidos de un proveedor no responden, no se prueban los demás (se pasa al siguiente proveedor)."""
+    import requests
+
+    from app.providers import openai_compat
+
+    monkeypatch.setenv("LENTO_BASE_URL", "https://ejemplo.invalid/v1")
+    monkeypatch.setenv("LENTO_API_KEY", "x")
+    monkeypatch.setenv("LENTO_MODEL", "m-lento-1,m-lento-2,m-lento-3,m-lento-4")
+    llamadas = []
+
+    def colgado(url, seconds, **kw):
+        llamadas.append(kw["json"]["model"])
+        raise requests.Timeout("simulado")
+
+    monkeypatch.setattr(openai_compat, "post_with_deadline", colgado)
+    p = openai_compat.OpenAICompatProvider("lento")
+    with pytest.raises(ProviderError) as e:
+        p.generate([cover], {"isbn": None, "meta": {}})
+    assert llamadas == ["m-lento-1", "m-lento-2"]
+    assert "paso al siguiente proveedor" in str(e.value)
