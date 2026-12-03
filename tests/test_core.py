@@ -278,3 +278,29 @@ def test_corta_tras_modelos_saturados_seguidos(monkeypatch, cover):
         p.generate([cover], {"isbn": None, "meta": {}})
     assert llamadas == ["m-lento-1", "m-lento-2"]
     assert "paso al siguiente proveedor" in str(e.value)
+
+
+def test_titulo_maximo_99_caracteres():
+    """Facebook Marketplace solo admite 99 caracteres en el título."""
+    from app import config
+
+    assert config.MAX_TITLE <= 99
+    largo = "Novelas clásicas en inglés para jóvenes y adultos: THE TIME MACHINE, ROBIN HOOD, TOM SAWYER, OLIVER TWIST"
+    g = pipeline.build_ficha(dict(AI_OK, titulo_comercial=largo, es_grupo=True, titulos_grupo=["a", "b", "c", "d"]), {}, None, "gemini")
+    assert len(g["titulo_comercial"]) <= 99 and g["titulo_comercial"].endswith("Y MÁS")
+    f = pipeline.build_ficha(dict(AI_OK, titulo_comercial="Cuento " + "muy " * 40 + "largo"), {}, None, "gemini")
+    assert len(f["titulo_comercial"]) <= 99
+
+
+def test_guardar_recorta_titulo_largo(cover):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    db.init()
+    bid = db.create_book("web")
+    db.save_ficha(bid, dict(AI_OK), "gemini", [])
+    c = TestClient(app)
+    assert c.get("/api/config").json()["max_titulo"] <= 99
+    r = c.put(f"/api/books/{bid}/ficha", json=dict(AI_OK, titulo_comercial="Libro " + "x" * 150)).json()
+    assert len(r["ficha"]["titulo_comercial"]) <= 99

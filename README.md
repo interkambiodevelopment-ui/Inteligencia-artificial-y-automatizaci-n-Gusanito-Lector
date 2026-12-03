@@ -45,7 +45,7 @@ Las variables definidas en el sistema tienen prioridad sobre el `.env`.
 | `GL_PROVIDERS` | Orden de la cadena | `gemini,openai_compat,local` |
 | `GL_MARGIN` | Margen sobre el costo | `0.35` |
 | `GL_CURRENCY` | Símbolo de moneda | `S/` |
-| `GL_MAX_TITLE` | Largo máximo del título | `100` |
+| `GL_MAX_TITLE` | Largo máximo del título comercial (Facebook Marketplace admite hasta 99; no se puede subir de ahí) | `99` |
 | `GL_LOOKUP` | `0` para desactivar la consulta por ISBN | `1` |
 | `GL_DRIVE_MOVE_DONE` | `1` mueve las fotos de Drive a «Con ficha» al terminar la ficha; `0` las deja donde están | `1` |
 | `GL_DRIVE_DONE_FOLDER` | Nombre de la subcarpeta de fotos ya procesadas | `Con ficha` |

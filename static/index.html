@@ -48,6 +48,7 @@
   .item .meta { font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
   .item .chip { font-size:10.5px; padding:0 7px; }
   .mas { width:100%; margin:4px 0 2px; }
+  .contador { font-size:11px; color:var(--muted); text-align:right; margin-top:2px; } .contador.lleno { color:var(--red); font-weight:600; }
   .row.compact { gap:6px; } .row.compact button, .bandeja .row .btn, .bandeja .row button { padding:6px 11px; font-size:14px; }
   .chip { display:inline-block; font-size:11px; padding:1px 8px; border-radius:99px; margin-right:4px; }
   .s-procesando,.s-nuevo { background:var(--blue-bg); color:var(--blue); } .s-revisar { background:var(--amber-bg); color:var(--amber); }
@@ -102,7 +103,7 @@
 <div id="toast"></div>
 <script>
 const $ = s => document.querySelector(s);
-let CFG = {categorias:[], publicos:[], moneda:'S/'}, books = [], filter = '', sel = null, query = '', limite = 30;
+let CFG = {categorias:[], publicos:[], moneda:'S/', max_titulo:99}, books = [], filter = '', sel = null, query = '', limite = 30;
 const PASO = 30;  // la bandeja muestra los libros de a poco
 const LABEL = {nuevo:'En cola', procesando:'Procesando…', revisar:'Por revisar', aprobado:'Aprobado', error:'Error', esperando:'En espera de IA'};
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -172,7 +173,7 @@ function renderDetail(b){
     ${b.status==='esperando'?`<div class="espera">⏳ ${esc(b.error||'')} Mientras tanto se muestra la ficha anterior.</div>`:''}
     <div class="row" style="margin-bottom:8px"><span class="chip s-${b.status}">${LABEL[b.status]}</span>${b.provider==="reutilizada"?`<span class="chip" style="background:#e6f6ec;color:#14532d" title="Copiada de otro libro con el mismo ISBN">♻️ Reutilizada del libro #${esc(String(f.reutilizada_de||""))}</span>`:`<span class="chip" style="background:#eee">IA: ${esc(b.provider)}</span>`}${f.es_grupo?`<span class="chip" style="background:#e3ecff;color:#1d3f8a" title="${esc((f.titulos_grupo||[]).join(' · '))}">📚 Grupo de ${(f.titulos_grupo||[]).length} libros</span>`:''}${(f.fuentes_datos||[]).map(s=>`<span class="chip" style="background:#eee">${esc(s)}</span>`).join('')}</div>
     <div class="grid">
-      <div class="full">${field('Título comercial','f_titulo_comercial',f.titulo_comercial,c.titulo_comercial,'text','maxlength="150"')}</div>
+      <div class="full">${field('Título comercial','f_titulo_comercial',f.titulo_comercial,c.titulo_comercial,'text',`maxlength="${CFG.max_titulo}"`)}<div class="contador" id="cont_titulo"></div></div>
       <div class="full ${lowSel('descripcion')}"><label class="f">Descripción${lowSel('descripcion')?'<span class="tag">⚠ revisar</span>':''}</label><textarea id="f_descripcion">${esc(f.descripcion)}</textarea></div>
       <div class="full ${lowSel('palabras_clave')}"><label class="f">Palabras clave (separadas por coma)</label><input id="f_palabras_clave" value="${esc((f.palabras_clave||[]).join(', '))}"></div>
       <div class="${lowSel('categoria')}"><label class="f">Categoría${lowSel('categoria')?'<span class="tag">⚠ revisar</span>':''}</label><select id="f_categoria">${opts(CFG.categorias,f.categoria)}</select></div>
@@ -192,6 +193,11 @@ function renderDetail(b){
     </div>
     <div class="log"><b>Bitácora</b>\n${esc((b.log||[]).join('\n'))}</div>
   </div>`;
+  // contador de caracteres del título (Marketplace admite hasta 99)
+  const ti = $('#f_titulo_comercial'), ct = $('#cont_titulo');
+  const contar = () => { const n = ti.value.length; ct.textContent = `${n}/${CFG.max_titulo}` + (n > CFG.max_titulo ? ' · se recortará al guardar' : '');
+    ct.classList.toggle('lleno', n >= CFG.max_titulo); };
+  ti.oninput = contar; contar();
 }
 function collect(){
   const g = id => $('#f_'+id).value;

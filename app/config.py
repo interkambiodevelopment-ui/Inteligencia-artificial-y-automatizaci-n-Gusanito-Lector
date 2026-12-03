@@ -61,8 +61,8 @@ LOOKUP_TIMEOUT = float(os.getenv("GL_LOOKUP_TIMEOUT", "6"))
 MARGIN = float(os.getenv("GL_MARGIN", "0.35"))
 CURRENCY = os.getenv("GL_CURRENCY", "S/")
 
-# Largo máximo del título comercial
-MAX_TITLE = int(os.getenv("GL_MAX_TITLE", "100"))
+# Largo máximo del título comercial (Facebook Marketplace admite hasta 99 caracteres)
+MAX_TITLE = min(int(os.getenv("GL_MAX_TITLE", "99")), 99)
 
 # Google Drive (cuenta de servicio con la carpeta compartida)
 DRIVE_FOLDER_ID = os.getenv("GL_DRIVE_FOLDER_ID", "")

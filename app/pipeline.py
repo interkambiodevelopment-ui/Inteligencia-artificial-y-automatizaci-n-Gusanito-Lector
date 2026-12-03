@@ -279,6 +279,8 @@ def process_book(book_id: int, chain=None, qm=None, reuse: bool = True):
             if previa:
                 ficha = dict(previa["ficha"])
                 ficha["isbn"] = isbn
+                # fichas antiguas pudieron guardarse con un título más largo que el límite actual
+                ficha["titulo_comercial"] = fit_title(ficha.get("titulo_comercial") or "", config.MAX_TITLE, bool(ficha.get("es_grupo")))
                 pr = price.suggest(isbn)  # el precio se recalcula por si cambiaron los costos
                 ficha["precio"], ficha["precio_info"] = pr["precio"], pr
                 ficha.setdefault("confianza", {})["precio"] = pr["confianza"] if pr["precio"] is not None else "vacío"
