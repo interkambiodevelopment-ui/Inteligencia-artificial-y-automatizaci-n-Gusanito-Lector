@@ -8,6 +8,7 @@ from pathlib import Path
 _tmp = tempfile.mkdtemp(prefix="gl_test_")
 os.environ["GL_DATA_DIR"] = _tmp
 os.environ["GL_LOOKUP"] = "0"  # sin internet en las pruebas
+os.environ["GL_AUTH"] = "0"  # el inicio de sesión se prueba aparte (test_auth.py)
 # Sin IA real ni Drive en las pruebas. Se definen VACÍAS (no se borran) porque la app carga
 # el archivo .env y este no sobrescribe variables que ya existen: así las claves reales del
 # .env nunca se usan aquí (ni se gasta cuota).
@@ -18,6 +19,8 @@ for _var in (
     "OPENAI_COMPAT_MODEL",
     "GL_DRIVE_FOLDER_ID",
     "GOOGLE_APPLICATION_CREDENTIALS",
+    "GL_ADMIN_USUARIO",
+    "GL_ADMIN_PASSWORD",
 ):
     os.environ[_var] = ""
 # solo la cadena básica: proveedores extra del .env (nvidia, groq, github…) no entran en las pruebas

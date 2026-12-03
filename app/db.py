@@ -2,7 +2,7 @@
 import json
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from . import config
 
@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS books(
   source TEXT DEFAULT 'web', created_at TEXT, updated_at TEXT);
 CREATE TABLE IF NOT EXISTS photos(
   id INTEGER PRIMARY KEY AUTOINCREMENT, book_id INTEGER NOT NULL,
-  path TEXT NOT NULL, position INTEGER DEFAULT 0, drive_id TEXT);
+  path TEXT NOT NULL, position INTEGER DEFAULT 0, drive_id TEXT, reducida INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS fichas(
   book_id INTEGER PRIMARY KEY, ai_json TEXT, final_json TEXT,
   provider TEXT, log TEXT, updated_at TEXT);
@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS corrections(
 CREATE TABLE IF NOT EXISTS drive_seen(
   drive_id TEXT PRIMARY KEY, book_id INTEGER, moved_at TEXT, trashed_at TEXT);
 CREATE TABLE IF NOT EXISTS drive_meta(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS usuarios(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, usuario TEXT UNIQUE NOT NULL, hash TEXT NOT NULL, creado TEXT);
+CREATE TABLE IF NOT EXISTS sesiones(token_hash TEXT PRIMARY KEY, usuario TEXT NOT NULL, expira REAL NOT NULL);
 """
 
 
@@ -52,6 +55,17 @@ def init():
             c.execute("ALTER TABLE books ADD COLUMN attempts INTEGER DEFAULT 0")
         if "retry_at" not in cols:
             c.execute("ALTER TABLE books ADD COLUMN retry_at REAL")
+        if "approved_at" not in cols:  # cuándo se aprobó (para la limpieza de fotos)
+            c.execute("ALTER TABLE books ADD COLUMN approved_at TEXT")
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(usuarios)")}
+        if "admin" not in cols:  # 1 = puede administrar usuarios desde la web
+            c.execute("ALTER TABLE usuarios ADD COLUMN admin INTEGER DEFAULT 0")
+            c.execute("UPDATE usuarios SET admin=1 WHERE id=(SELECT MIN(id) FROM usuarios)")  # el más antiguo
+        if "ultimo_acceso" not in cols:
+            c.execute("ALTER TABLE usuarios ADD COLUMN ultimo_acceso TEXT")
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(photos)")}
+        if "reducida" not in cols:  # 1 = la foto ya se reemplazó por una miniatura
+            c.execute("ALTER TABLE photos ADD COLUMN reducida INTEGER DEFAULT 0")
         cols = {r["name"] for r in c.execute("PRAGMA table_info(drive_seen)")}
         if "moved_at" not in cols:  # cuándo se movió la foto a «Con ficha»
             c.execute("ALTER TABLE drive_seen ADD COLUMN moved_at TEXT")
@@ -81,6 +95,15 @@ def set_status(book_id: int, status: str, error: str = None, isbn: str = None):
         if isbn is not None:
             c.execute("UPDATE books SET isbn=? WHERE id=?", (isbn, book_id))
         c.execute("UPDATE books SET status=?, error=?, updated_at=? WHERE id=?", (status, error, now(), book_id))
+        if status == "aprobado":
+            c.execute("UPDATE books SET approved_at=? WHERE id=?", (now(), book_id))
+        else:
+            c.execute("UPDATE books SET approved_at=NULL WHERE id=?", (book_id,))
+
+
+def set_isbn(book_id: int, isbn: str):
+    with conn() as c:
+        c.execute("UPDATE books SET isbn=? WHERE id=?", (isbn, book_id))
 
 
 def schedule_retry(book_id: int, retry_at: float, attempts: int, message: str):
@@ -111,6 +134,18 @@ def stuck_processing() -> list:
         return [r["id"] for r in c.execute("SELECT id FROM books WHERE status IN ('procesando','nuevo') ORDER BY id")]
 
 
+def tomar_libro(book_id: int, estados: tuple, viejo_seg: float = None) -> bool:
+    """Marca el libro como «procesando» solo si sigue en uno de `estados` (y, con viejo_seg, si lleva
+    más de ese tiempo sin cambios). Es atómico: si dos procesos lo intentan a la vez, solo uno lo consigue."""
+    q = f"UPDATE books SET status='procesando', updated_at=? WHERE id=? AND status IN ({','.join('?' * len(estados))})"
+    args = [now(), book_id, *estados]
+    if viejo_seg is not None:
+        q += " AND updated_at<?"
+        args.append((datetime.now(timezone.utc) - timedelta(seconds=viejo_seg)).isoformat(timespec="seconds"))
+    with conn() as c:
+        return c.execute(q, args).rowcount == 1
+
+
 def get_book(book_id: int):
     with conn() as c:
         b = c.execute("SELECT * FROM books WHERE id=?", (book_id,)).fetchone()
@@ -118,7 +153,9 @@ def get_book(book_id: int):
             return None
         f = c.execute("SELECT * FROM fichas WHERE book_id=?", (book_id,)).fetchone()
     out = dict(b)
-    out["photos"] = [p["id"] for p in photos(book_id)]
+    fotos = photos(book_id)
+    out["photos"] = [p["id"] for p in fotos]
+    out["fotos_reducidas"] = any(p.get("reducida") for p in fotos)
     out["ficha"] = json.loads(f["final_json"]) if f and f["final_json"] else None
     out["provider"] = f["provider"] if f else None
     out["log"] = json.loads(f["log"]) if f and f["log"] else []
@@ -134,6 +171,22 @@ def list_books(status: str = None) -> list:
             args = (status,)
         ids = [r["id"] for r in c.execute(q + " ORDER BY id DESC", args)]
     return [get_book(i) for i in ids]
+
+
+def fotos_para_reducir(cutoff: str) -> list:
+    """Fotos de libros aprobados antes de `cutoff` que todavía están en tamaño completo."""
+    with conn() as c:
+        return [dict(r) for r in c.execute(
+            "SELECT p.id, p.path FROM photos p JOIN books b ON b.id=p.book_id "
+            "WHERE b.status='aprobado' AND COALESCE(b.approved_at, b.updated_at)<? AND COALESCE(p.reducida,0)=0 "
+            "ORDER BY p.id",
+            (cutoff,),
+        )]
+
+
+def marcar_reducida(photo_id: int, path: str):
+    with conn() as c:
+        c.execute("UPDATE photos SET reducida=1, path=? WHERE id=?", (path, photo_id))
 
 
 def photo_path(photo_id: int):

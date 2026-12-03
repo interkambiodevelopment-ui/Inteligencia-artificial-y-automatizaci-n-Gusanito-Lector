@@ -20,6 +20,7 @@ GEMINI_SCHEMA = {
         "campos_dudosos": {"type": "ARRAY", "items": {"type": "STRING"}},
         "es_grupo": {"type": "BOOLEAN"},
         "titulos_grupo": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "isbn_impreso": {"type": "STRING"},
     },
     "required": ["titulo", "titulo_comercial", "descripcion", "palabras_clave", "categoria", "publico_objetivo"],
 }
@@ -84,4 +85,5 @@ Reglas:
 - "categoria": una de {json.dumps(CATEGORIAS, ensure_ascii=False)}.
 - "publico_objetivo": uno de {json.dumps(PUBLICOS, ensure_ascii=False)}.
 - ISBN leído del código de barras: {isbn or "no disponible"}.{verified}
+- "isbn_impreso": {'cadena vacía (el ISBN ya se leyó del código de barras).' if isbn else 'el código de barras no se pudo leer. Busca en las fotos el ISBN impreso en texto (la línea "ISBN 978-..." o los números debajo del código de barras) y cópialo tal cual, solo los dígitos (13 dígitos que empiezan por 978 o 979, o 10 dígitos). Si no se lee con total claridad, déjalo vacío: nunca lo completes ni lo adivines.'}
 """

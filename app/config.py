@@ -67,10 +67,30 @@ MAX_TITLE = min(int(os.getenv("GL_MAX_TITLE", "99")), 99)
 # Google Drive (cuenta de servicio con la carpeta compartida)
 DRIVE_FOLDER_ID = os.getenv("GL_DRIVE_FOLDER_ID", "")
 GOOGLE_SA_FILE = os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "")
+if GOOGLE_SA_FILE and not Path(GOOGLE_SA_FILE).is_absolute():  # ruta relativa: desde la carpeta del proyecto
+    GOOGLE_SA_FILE = str(BASE / GOOGLE_SA_FILE)
 # Al terminar una ficha, mover sus fotos de Drive a la subcarpeta «Con ficha» (1 = sí)
 DRIVE_MOVE_DONE = os.getenv("GL_DRIVE_MOVE_DONE", "1") == "1"
 DRIVE_DONE_FOLDER = os.getenv("GL_DRIVE_DONE_FOLDER", "Con ficha")
 # Días que las fotos movidas quedan en «Con ficha» antes de ir a la papelera de Drive (0 = nunca)
 DRIVE_RETENTION_DAYS = int(os.getenv("GL_DRIVE_RETENTION_DAYS", "30"))
+
+# Hilo de fondo para reintentos dentro de la app. En cPanel se desactiva (lo hace el cron: python -m app.tareas)
+COLA_INTERNA = os.getenv("GL_COLA_INTERNA", "1") == "1"
+
+# --- Acceso con usuario y contraseña ---
+AUTH = os.getenv("GL_AUTH", "1") == "1"  # 0 = sin inicio de sesión (solo para uso local)
+SESION_DIAS = int(os.getenv("GL_SESION_DIAS", "30"))  # días que dura la sesión iniciada
+COOKIE_SECURE = os.getenv("GL_COOKIE_SECURE", "0") == "1"  # 1 cuando el sitio funciona con https
+LOGIN_INTENTOS = int(os.getenv("GL_LOGIN_INTENTOS", "5"))  # fallos seguidos antes de bloquear 15 min
+# Primer administrador: se crea al arrancar SOLO si todavía no hay ningún usuario (hosting sin terminal).
+ADMIN_USUARIO = os.getenv("GL_ADMIN_USUARIO", "").strip()
+ADMIN_PASSWORD = os.getenv("GL_ADMIN_PASSWORD", "")
+
+# --- Espacio de las fotos en data/uploads ---
+FOTO_MAX_LADO = int(os.getenv("GL_FOTO_MAX_LADO", "2000"))  # px del lado mayor al guardar; 0 = guardar la original
+FOTO_CALIDAD = int(os.getenv("GL_FOTO_CALIDAD", "85"))  # calidad JPEG al comprimir
+FOTOS_RETENCION_DIAS = int(os.getenv("GL_FOTOS_RETENCION_DIAS", "30"))  # días aprobado antes de dejar solo la miniatura; 0 = nunca
+MINIATURA_LADO = int(os.getenv("GL_MINIATURA_LADO", "400"))
 
 UPLOADS.mkdir(parents=True, exist_ok=True)

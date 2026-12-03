@@ -6,6 +6,7 @@ pillow
 pytesseract
 zxing-cpp
 pypdf  # PDF del escáner de la app de Drive
+a2wsgi  # puente para cPanel/Passenger (passenger_wsgi.py)
 scikit-learn
 joblib
 google-auth
