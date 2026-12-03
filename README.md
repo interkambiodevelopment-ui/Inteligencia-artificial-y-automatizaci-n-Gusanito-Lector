@@ -45,7 +45,7 @@ Las variables definidas en el sistema tienen prioridad sobre el `.env`.
 | `GL_PROVIDERS` | Orden de la cadena | `gemini,openai_compat,local` |
 | `GL_MARGIN` | Margen sobre el costo | `0.35` |
 | `GL_CURRENCY` | Símbolo de moneda | `S/` |
-| `GL_MAX_TITLE` | Largo máximo del título | `100` |
+| `GL_MAX_TITLE` | Largo máximo del título comercial (Facebook Marketplace admite hasta 99; no se puede subir de ahí) | `99` |
 | `GL_LOOKUP` | `0` para desactivar la consulta por ISBN | `1` |
 | `GL_DRIVE_MOVE_DONE` | `1` mueve las fotos de Drive a «Con ficha» al terminar la ficha; `0` las deja donde están | `1` |
 | `GL_DRIVE_DONE_FOLDER` | Nombre de la subcarpeta de fotos ya procesadas | `Con ficha` |
@@ -70,6 +70,7 @@ Convención de carpetas:
 Fotos_Libros/            ← GL_DRIVE_FOLDER_ID
 ├── contra_123.jpg       ← una foto suelta = un libro (ideal: la contraportada con el código de barras)
 ├── Libro de cuentos/    ← una subcarpeta = un libro con varias fotos (la primera = portada)
+├── Escaneado 3 dic.pdf  ← un PDF = un libro; cada página es una foto (botón de cámara/escáner de la app de Drive)
 └── Con ficha/           ← fotos ya procesadas; la sincronización la ignora
 ```
 

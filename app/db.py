@@ -261,7 +261,8 @@ def drive_pending_move(book_id: int) -> list:
     with conn() as c:
         return [r["drive_id"] for r in c.execute(
             "SELECT p.drive_id FROM photos p LEFT JOIN drive_seen d ON d.drive_id=p.drive_id "
-            "WHERE p.book_id=? AND p.drive_id IS NOT NULL AND d.moved_at IS NULL ORDER BY p.position,p.id",
+            "WHERE p.book_id=? AND p.drive_id IS NOT NULL AND d.moved_at IS NULL "
+            "GROUP BY p.drive_id ORDER BY MIN(p.position), MIN(p.id)",  # un PDF da varias fotos con el mismo id
             (book_id,),
         )]
 

@@ -53,7 +53,7 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 @app.get("/api/config")
 def get_config():
-    return {"categorias": CATEGORIAS, "publicos": PUBLICOS, "moneda": config.CURRENCY}
+    return {"categorias": CATEGORIAS, "publicos": PUBLICOS, "moneda": config.CURRENCY, "max_titulo": config.MAX_TITLE}
 
 
 @app.get("/api/status")
@@ -128,6 +128,8 @@ def save_ficha(book_id: int, ficha: dict):
         raise HTTPException(404)
     if "palabras_clave" in ficha and isinstance(ficha["palabras_clave"], str):
         ficha["palabras_clave"] = [k.strip() for k in ficha["palabras_clave"].split(",") if k.strip()]
+    if len(ficha.get("titulo_comercial") or "") > config.MAX_TITLE:  # límite de Marketplace
+        ficha["titulo_comercial"] = pipeline.fit_title(ficha["titulo_comercial"], config.MAX_TITLE, bool(ficha.get("es_grupo")))
     if ficha.get("isbn"):
         norm = isbnlib.to_isbn13(ficha["isbn"])
         ficha["isbn"] = norm or ficha["isbn"]
@@ -169,7 +171,7 @@ def export_csv():
         f = a["ficha"]
         w.writerow(
             [
-                f.get("titulo_comercial", ""),
+                pipeline.fit_title(f.get("titulo_comercial") or "", config.MAX_TITLE, bool(f.get("es_grupo"))),
                 f.get("descripcion", ""),
                 "" if f.get("precio") in (None, "") else f"{float(f['precio']):.2f}",
                 f.get("categoria", ""),

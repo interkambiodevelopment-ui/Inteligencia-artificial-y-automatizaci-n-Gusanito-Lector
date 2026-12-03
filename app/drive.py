@@ -12,11 +12,15 @@ Convención de fotos:
     donde está el código de barras).
   - Una subcarpeta = un libro con varias fotos (la primera, ordenada por fecha, se
     considera la portada).
+  - Un PDF = un libro: es lo que guarda el botón de cámara (escáner) de la app de Drive.
+    Cada página del escaneo es una foto, así que se pueden escanear varias páginas
+    (portada, contraportada…) en un solo PDF sin crear carpetas.
   - Cuando la ficha queda lista, sus fotos se mueven a la subcarpeta «Con ficha»
     (GL_DRIVE_DONE_FOLDER), que la sincronización ignora. Pasados GL_DRIVE_RETENTION_DAYS
     días se mandan a la PAPELERA de Drive (nunca se borran definitivamente). Las fotos ya
     están copiadas en data/uploads, así que esto no afecta a las fichas.
 """
+import io
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -27,6 +31,7 @@ from . import config, db
 API = "https://www.googleapis.com/drive/v3/files"
 IMG_PREFIX = "image/"
 FOLDER = "application/vnd.google-apps.folder"
+PDF = "application/pdf"
 
 
 def configured() -> bool:
@@ -78,6 +83,44 @@ def _save(book_id: int, data: bytes, name: str, position: int, drive_id: str):
     path = d / f"{uuid.uuid4().hex}{ext}"
     path.write_bytes(data)
     db.add_photo(book_id, str(path), position, drive_id)
+
+
+def _pdf_images(data: bytes) -> list:
+    """Extrae una imagen JPEG por página (la más grande de cada página) de un PDF escaneado."""
+    from pypdf import PdfReader
+
+    from .imgutil import open_image
+
+    out = []
+    for page in PdfReader(io.BytesIO(data)).pages:
+        try:
+            imgs = list(page.images)
+        except Exception:
+            continue
+        if not imgs:
+            continue
+        mayor = max(imgs, key=lambda im: len(im.data))
+        try:
+            img = open_image(mayor.data) if mayor.data[:3] == b"\xff\xd8\xff" else mayor.image.convert("RGB")
+            buf = io.BytesIO()
+            img.save(buf, "JPEG", quality=92)
+            out.append(buf.getvalue())
+        except Exception:
+            continue
+    return out
+
+
+def _fotos_de(session, item: dict) -> list:
+    """Devuelve [(bytes, nombre)] de un archivo de Drive: una entrada si es imagen, una por página si es PDF."""
+    data = _download(session, item["id"])
+    if item["mimeType"] != PDF:
+        return [(data, item["name"])]
+    base = Path(item["name"]).stem
+    return [(img, f"{base}-p{i + 1}.jpg") for i, img in enumerate(_pdf_images(data))]
+
+
+def _importable(item: dict) -> bool:
+    return item["mimeType"].startswith(IMG_PREFIX) or item["mimeType"] == PDF
 
 
 class DriveError(Exception):
@@ -194,22 +237,31 @@ def sync() -> list:
     s = _session()
     created = []
     for item in _list(s, config.DRIVE_FOLDER_ID):
-        if item["mimeType"].startswith(IMG_PREFIX):
+        if _importable(item):
             if db.drive_seen(item["id"]):
                 continue
+            fotos = _fotos_de(s, item)
+            if not fotos:  # PDF sin imágenes: se marca como visto para no reintentarlo siempre
+                db.mark_drive_seen(item["id"], None)
+                continue
             bid = db.create_book("drive")
-            _save(bid, _download(s, item["id"]), item["name"], 0, item["id"])
+            for i, (data, nombre) in enumerate(fotos):
+                _save(bid, data, nombre, i, item["id"])
             db.mark_drive_seen(item["id"], bid)
             created.append(bid)
         elif item["mimeType"] == FOLDER:
             if _es_carpeta_con_ficha(item):
                 continue  # fotos que ya tienen ficha: no se vuelven a importar
-            imgs = [f for f in _list(s, item["id"]) if f["mimeType"].startswith(IMG_PREFIX) and not db.drive_seen(f["id"])]
-            if not imgs:
+            archivos = [f for f in _list(s, item["id"]) if _importable(f) and not db.drive_seen(f["id"])]
+            fotos = [(f["id"], data, nombre) for f in archivos for data, nombre in _fotos_de(s, f)]
+            if not fotos:
+                for f in archivos:
+                    db.mark_drive_seen(f["id"], None)
                 continue
             bid = db.create_book("drive")
-            for i, f in enumerate(imgs):
-                _save(bid, _download(s, f["id"]), f["name"], i, f["id"])
+            for i, (fid, data, nombre) in enumerate(fotos):
+                _save(bid, data, nombre, i, fid)
+            for f in archivos:
                 db.mark_drive_seen(f["id"], bid)
             created.append(bid)
     return created

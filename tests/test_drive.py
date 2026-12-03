@@ -36,8 +36,8 @@ class FakeDrive:
         self.fail_patch = {}  # id -> código HTTP a devolver en PATCH
         self.n = 0
 
-    def add(self, fid, name, parent=RAIZ, mime="image/jpeg"):
-        self.files[fid] = {"name": name, "mimeType": mime, "parents": [parent], "trashed": False}
+    def add(self, fid, name, parent=RAIZ, mime="image/jpeg", content=None):
+        self.files[fid] = {"name": name, "mimeType": mime, "parents": [parent], "trashed": False, "content": content}
 
     def _id(self, url):
         tail = url.rsplit("/files", 1)[1].strip("/")
@@ -60,7 +60,7 @@ class FakeDrive:
         if fid not in self.files:
             return Resp(404)
         if (params or {}).get("alt") == "media":
-            return Resp(200, content=b"foto-" + fid.encode())
+            return Resp(200, content=self.files[fid].get("content") or b"foto-" + fid.encode())
         return Resp(200, {"parents": list(self.files[fid]["parents"])})
 
     def post(self, url, params=None, json=None, timeout=None):
@@ -298,3 +298,41 @@ def test_migracion_desde_esquema_anterior(tmp_path, monkeypatch):
     assert db.drive_pending_move(1) == []  # sin fotos registradas: nada que mover
     db.meta_set("x", "1")
     assert db.meta_get("x") == "1"
+
+
+def pdf_escaneado(paginas: int) -> bytes:
+    """Un PDF como el del escáner de la app de Drive: una foto JPEG por página."""
+    import io
+
+    from PIL import Image
+
+    imgs = [Image.new("RGB", (300, 400), (40 * i, 120, 200)) for i in range(paginas)]
+    buf = io.BytesIO()
+    imgs[0].save(buf, "PDF", save_all=True, append_images=imgs[1:])
+    return buf.getvalue()
+
+
+def test_sync_pdf_del_escaner_es_un_libro_con_sus_paginas(fake):
+    fake.add("scan1", "Escaneado 3 dic.pdf", mime=drive.PDF, content=pdf_escaneado(3))
+    fake.add("suelta", "foto.jpg")
+    nuevos = drive.sync()
+    assert len(nuevos) == 2
+    fotos = db.photos(nuevos[0])
+    assert len(fotos) == 3  # las 3 páginas del PDF son las fotos del mismo libro
+    from pathlib import Path
+    assert all(Path(f["path"]).read_bytes()[:3] == b"\xff\xd8\xff" for f in fotos)  # guardadas como JPEG
+    assert db.drive_pending_move(nuevos[0]) == ["scan1"]  # se mueve el PDF una sola vez
+    assert drive.sync() == []  # no se vuelve a importar
+
+
+def test_sync_pdf_sin_imagenes_se_ignora(fake):
+    from pypdf import PdfWriter
+    import io
+
+    w = PdfWriter()
+    w.add_blank_page(100, 100)
+    buf = io.BytesIO()
+    w.write(buf)
+    fake.add("vacio", "texto.pdf", mime=drive.PDF, content=buf.getvalue())
+    assert drive.sync() == []
+    assert db.drive_seen("vacio")

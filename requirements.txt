@@ -5,6 +5,7 @@ requests
 pillow
 pytesseract
 zxing-cpp
+pypdf  # PDF del escáner de la app de Drive
 scikit-learn
 joblib
 google-auth
