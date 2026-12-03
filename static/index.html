@@ -11,6 +11,22 @@
   header { background:var(--green); color:#fff; padding:14px 18px; display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; }
   header h1 { font-size:18px; margin:0; font-weight:650; }
   #prov { margin-left:auto; font-size:13px; display:flex; flex-wrap:wrap; gap:6px; }
+  #sesion { font-size:13px; display:flex; align-items:center; gap:8px; } #sesion[hidden] { display:none; }
+  #sesion button { padding:3px 10px; font-size:12px; background:transparent; border-color:#ffffffaa; }
+  #sesion button:hover { background:#ffffff22; }
+  dialog { border:1px solid var(--line); border-radius:14px; padding:0; width:min(560px, calc(100vw - 24px)); max-height:calc(100vh - 40px); color:var(--ink); }
+  dialog::backdrop { background:#1f2a2466; }
+  dialog .cab { display:flex; align-items:center; justify-content:space-between; padding:14px 18px; border-bottom:1px solid var(--line); }
+  dialog .cab h3 { margin:0; font-size:17px; } dialog .cuerpo { padding:14px 18px; overflow:auto; }
+  dialog .x { background:none; border:0; color:var(--muted); font-size:22px; padding:0 4px; line-height:1; }
+  dialog .x:hover { background:none; color:var(--ink); }
+  .usr { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .usr .n { font-weight:600; } .usr .acc { margin-left:auto; display:flex; gap:6px; flex-wrap:wrap; }
+  .usr button, .mini { padding:4px 10px; font-size:12.5px; }
+  .chip-admin { background:var(--blue-bg); color:var(--blue); font-size:11px; padding:1px 8px; border-radius:99px; }
+  .form-usr { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:14px; } .form-usr .full { grid-column:1/-1; }
+  .form-usr label.opt { display:flex; align-items:center; gap:6px; font-size:13px; }
+  .msg-error { color:var(--red); font-size:13px; min-height:18px; margin-top:6px; }
   .pill { padding:2px 9px; border-radius:99px; font-size:12px; background:rgba(255,255,255,.18); }
   .pill.on { background:#d6f5e3; color:#14532d; } .pill.off { background:#fde8c8; color:#7a4a05; }
   main { max-width:1100px; margin:0 auto; padding:16px; display:grid; gap:16px; grid-template-columns: minmax(0,1fr); }
@@ -48,6 +64,13 @@
   .item .meta { font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
   .item .chip { font-size:10.5px; padding:0 7px; }
   .mas { width:100%; margin:4px 0 2px; }
+  #barra { position:fixed; top:0; left:0; height:3px; width:0; background:#7fd3a4; z-index:50; opacity:0; transition:opacity .2s; }
+  #barra.on { opacity:1; width:100%; background:linear-gradient(90deg,#7fd3a4 0%,#fff 50%,#7fd3a4 100%); background-size:200% 100%; animation:barra 1s linear infinite; }
+  @keyframes barra { from { background-position:200% 0; } to { background-position:0 0; } }
+  button.cargando { cursor:progress; opacity:.75; }
+  button.cargando::before { content:''; display:inline-block; width:.8em; height:.8em; margin-right:6px; vertical-align:-1px;
+    border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:gira .7s linear infinite; }
+  @keyframes gira { to { transform:rotate(360deg); } }
   .contador { font-size:11px; color:var(--muted); text-align:right; margin-top:2px; } .contador.lleno { color:var(--red); font-weight:600; }
   .row.compact { gap:6px; } .row.compact button, .bandeja .row .btn, .bandeja .row button { padding:6px 11px; font-size:14px; }
   .chip { display:inline-block; font-size:11px; padding:1px 8px; border-radius:99px; margin-right:4px; }
@@ -71,7 +94,35 @@
 <header>
   <h1>📚 Gusanito Lector · Fichas con IA</h1>
   <div id="prov"></div>
+  <div id="sesion" hidden>👤 <span id="usuario"></span>
+    <button id="btnUsuarios" hidden title="Crear, cambiar o quitar usuarios">Usuarios</button>
+    <button id="btnMiClave" title="Cambiar mi contraseña">Contraseña</button>
+    <button id="salir" title="Cerrar sesión">Salir</button></div>
 </header>
+<dialog id="dlgUsuarios">
+  <div class="cab"><h3>👥 Usuarios</h3><button class="x" data-cerrar>×</button></div>
+  <div class="cuerpo">
+    <div id="listaUsuarios"></div>
+    <form class="form-usr" id="formNuevo" autocomplete="off">
+      <div class="full" style="font-weight:600">Nuevo usuario</div>
+      <input id="nuUsuario" placeholder="Usuario (ej. maria)" autocapitalize="none" required>
+      <input id="nuClave" type="password" placeholder="Contraseña (mín. 8)" autocomplete="new-password" required>
+      <label class="opt full"><input type="checkbox" id="nuAdmin" style="width:auto"> Administrador (puede gestionar usuarios)</label>
+      <button class="full">Crear usuario</button>
+      <div class="msg-error full" id="errNuevo"></div>
+    </form>
+  </div>
+</dialog>
+<dialog id="dlgClave">
+  <div class="cab"><h3 id="claveTitulo">Cambiar contraseña</h3><button class="x" data-cerrar>×</button></div>
+  <form class="cuerpo" id="formClave" autocomplete="off">
+    <div id="claveActualBox"><label class="f">Contraseña actual</label><input id="claveActual" type="password" autocomplete="current-password"></div>
+    <label class="f" style="margin-top:8px">Nueva contraseña (mínimo 8 caracteres)</label><input id="claveNueva" type="password" autocomplete="new-password" required>
+    <label class="f" style="margin-top:8px">Repite la nueva contraseña</label><input id="claveNueva2" type="password" autocomplete="new-password" required>
+    <div class="msg-error" id="errClave"></div>
+    <button style="margin-top:6px">Guardar contraseña</button>
+  </form>
+</dialog>
 <main>
   <section class="col-izq">
     <details class="card subir" id="subir" open>
@@ -101,6 +152,7 @@
   <section id="detail"><div class="card" id="empty">Selecciona un libro de la bandeja para revisar su ficha.</div></section>
 </main>
 <div id="toast"></div>
+<div id="barra"></div>
 <script>
 const $ = s => document.querySelector(s);
 let CFG = {categorias:[], publicos:[], moneda:'S/', max_titulo:99}, books = [], filter = '', sel = null, query = '', limite = 30;
@@ -108,7 +160,21 @@ const PASO = 30;  // la bandeja muestra los libros de a poco
 const LABEL = {nuevo:'En cola', procesando:'Procesando…', revisar:'Por revisar', aprobado:'Aprobado', error:'Error', esperando:'En espera de IA'};
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function toast(t){ const e=$('#toast'); e.textContent=t; e.style.display='block'; clearTimeout(e._t); e._t=setTimeout(()=>e.style.display='none',2600); }
-async function api(url, opt){ const r = await fetch(url, opt); if(!r.ok){ let m=r.statusText; try{ m=(await r.json()).detail||m }catch{} throw new Error(m);} return r.json(); }
+// --- respuesta visible al pulsar: el botón queda «trabajando» y se ve una barra arriba ---
+let pendientes = 0, ultimoClic = null;
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (b) ultimoClic = {b, t: Date.now()}; }, true);
+function ocupar(b){ if (!b) return null; b._pend = (b._pend||0) + 1; if (b._pend === 1){ b._dis = b.disabled; b.disabled = true; b.classList.add('cargando'); } return b; }
+function liberar(b){ if (!b) return; setTimeout(() => { if (--b._pend <= 0){ b._pend = 0; b.disabled = b._dis; b.classList.remove('cargando'); } }, 60); }
+function barra(d){ pendientes += d; $('#barra').classList.toggle('on', pendientes > 0); }
+async function api(url, opt){
+  // el botón recién pulsado (o que ya está trabajando) queda desactivado hasta que termine la consulta
+  const c = ultimoClic, b = c && (Date.now() - c.t < 500 || c.b._pend > 0) && document.contains(c.b) ? ocupar(c.b) : null;
+  barra(+1);
+  try { return await _api(url, opt); } finally { barra(-1); liberar(b); }
+}
+async function _api(url, opt){ const r = await fetch(url, opt);
+  if (r.status === 401) { location.href = '/login'; throw new Error('Inicia sesión'); }  // sesión vencida
+  if(!r.ok){ let m=r.statusText; try{ m=(await r.json()).detail||m }catch{} throw new Error(m);} return r.json(); }
 
 async function loadStatus(){
   try{ const s = await api('/api/status');
@@ -143,7 +209,7 @@ function renderList(){
   const vacio = books.length ? 'No hay libros que coincidan.' : 'Aún no hay libros.';
   $('#list').innerHTML = (mostrar.length ? mostrar.map(b=>`
     <div class="item ${b.id===sel?'sel':''}" data-id="${b.id}" title="Libro #${b.id}">
-      ${b.photos.length?`<img loading="lazy" src="/api/photos/${b.photos[0]}">`:'<img>'}
+      ${b.photos.length?`<img loading="lazy" src="/api/photos/${b.photos[0]}?ancho=120">`:'<img>'}
       <div style="min-width:0;flex:1"><div class="t">${esc(b.ficha?.titulo_comercial || b.ficha?.titulo || 'Libro #'+b.id)}</div>
       <div class="meta"><span class="chip s-${b.status}">${LABEL[b.status]||b.status}</span>${b.provider?`<span class="chip" style="background:#eee">${esc(b.provider)}</span>`:''}${esc(b.ficha?.autor||'')}</div></div>
     </div>`).join('') : `<div class="muted">${vacio}</div>`)
@@ -159,7 +225,7 @@ function field(label, id, val, conf, type='text', extra=''){
 function renderDetail(b){
   const el = $('#detail'); if(!b){ return; }
   el.dataset.id = String(b.id)+b.status+b.updated_at;
-  const photos = b.photos.map(p=>`<img src="/api/photos/${p}">`).join('');
+  const photos = b.photos.map(p=>`<a href="/api/photos/${p}" target="_blank" title="Ver la foto completa"><img src="/api/photos/${p}?ancho=400"></a>`).join('');
   if (!b.ficha){
     el.innerHTML = `<div class="card"><div class="photos">${photos}</div><span class="chip s-${b.status}">${LABEL[b.status]}</span>
       ${b.status==='esperando'?`<div class="espera">⏳ ${esc(b.error||'Esperando a que alguna IA esté disponible.')}</div>`:b.error?`<p style="color:var(--red)">${esc(b.error)}</p>`:'<p class="muted">Procesando… esto tarda unos segundos.</p>'}
@@ -189,8 +255,9 @@ function renderDetail(b){
       <button onclick="save(${b.id})">Guardar cambios</button>
       ${b.status==='aprobado'?`<button class="ghost" onclick="approve(${b.id},false)">Quitar aprobación</button>`:`<button onclick="approve(${b.id},true)">✔ Aprobar</button>`}
       <button class="ghost" onclick="copyFicha()">📋 Copiar ficha</button>
-      <button class="warn" onclick="reprocess(${b.id})">Reprocesar</button>
+      <button class="warn" onclick="reprocess(${b.id})" ${b.fotos_reducidas?'disabled title="Solo quedan miniaturas: vuelve a subir las fotos para reprocesar"':''}>Reprocesar</button>
     </div>
+    ${b.fotos_reducidas?'<p class="muted" style="margin:8px 0 0">🗜️ Libro aprobado hace tiempo: sus fotos se redujeron a miniaturas para ahorrar espacio.</p>':''}
     <div class="log"><b>Bitácora</b>\n${esc((b.log||[]).join('\n'))}</div>
   </div>`;
   // contador de caracteres del título (Marketplace admite hasta 99)
@@ -205,15 +272,21 @@ function collect(){
   return { titulo_comercial:g('titulo_comercial'), descripcion:g('descripcion'), palabras_clave:g('palabras_clave'), categoria:g('categoria'),
     publico_objetivo:g('publico_objetivo'), precio: p===''?null:parseFloat(p), isbn:g('isbn'), titulo:g('titulo'), autor:g('autor'), editorial:g('editorial'), anio:g('anio') };
 }
+// el servidor devuelve el libro actualizado: se reemplaza en la lista sin volver a pedir todos los libros
+function actualizar(b){ const i = books.findIndex(x=>x.id===b.id); if (i >= 0) books[i] = b; renderTabs(); renderList(); }
 async function save(id, quiet){
-  const cur = books.find(x=>x.id===id); const merged = {...cur.ficha, ...collect()};
-  await api(`/api/books/${id}/ficha`, {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(merged)});
-  if(!quiet) toast('Cambios guardados'); await loadBooks();
+  try {
+    const cur = books.find(x=>x.id===id); const merged = {...cur.ficha, ...collect()};
+    const b = await api(`/api/books/${id}/ficha`, {method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(merged)});
+    actualizar(b); if(!quiet){ toast('Cambios guardados'); renderDetail(b); }
+    return b;
+  } catch(e){ toast(e.message); throw e; }
 }
 async function approve(id, on){
-  try{ if(on) await save(id, true); await api(`/api/books/${id}/${on?'approve':'unapprove'}`, {method:'POST'}); toast(on?'Ficha aprobada ✔':'Aprobación retirada'); await loadBooks(); renderDetail(books.find(x=>x.id===id)); }catch(e){ toast(e.message); }
+  try{ if(on) await save(id, true); const b = await api(`/api/books/${id}/${on?'approve':'unapprove'}`, {method:'POST'});
+    actualizar(b); renderDetail(b); toast(on?'Ficha aprobada ✔':'Aprobación retirada'); }catch(e){ if(!on) toast(e.message); }
 }
-async function reprocess(id){ await api(`/api/books/${id}/reprocess`, {method:'POST'}); toast('Reprocesando…'); setTimeout(loadBooks, 800); }
+async function reprocess(id){ try{ await api(`/api/books/${id}/reprocess`, {method:'POST'}); }catch(e){ return toast(e.message); } toast('Reprocesando…'); setTimeout(loadBooks, 800); }
 function copyFicha(){
   const v = collect();
   const precio = v.precio!=null ? `${CFG.moneda} ${v.precio.toFixed(2)}\n` : '';
@@ -230,11 +303,66 @@ $('#up').onclick = async () => {
 $('#drive').onclick = async () => { try{ const r = await api('/api/drive/sync',{method:'POST'}); toast(`Drive: ${r.nuevos.length} libro(s) nuevos`); loadBooks(); }catch(e){ toast(e.message); } };
 $('#costsBtn').onclick = () => $('#costs').click();
 $('#costs').onchange = async e => { const fd=new FormData(); fd.append('file', e.target.files[0]); try{ const r=await api('/api/costs',{method:'POST',body:fd}); toast(`Costos cargados: ${r.cargados}`+(r.omitidos_isbn_invalido?` (omitidos por ISBN inválido: ${r.omitidos_isbn_invalido})`:'')); }catch(x){ toast(x.message);} e.target.value=''; };
-$('#train').onclick = async () => { const r = await api('/api/classifier/train',{method:'POST'}); toast(r.entrenado?`Clasificador entrenado con ${r.ejemplos} fichas`:r.motivo); };
+$('#train').onclick = async () => { try{ const r = await api('/api/classifier/train',{method:'POST'}); toast(r.entrenado?`Clasificador entrenado con ${r.ejemplos} fichas`:r.motivo); }catch(e){ toast(e.message); } };
 // «Subir fotos» se puede plegar para dejar más espacio a la bandeja (se recuerda)
 const subir = $('#subir'); if (localStorage.getItem('gl_subir') === '0') subir.open = false;
 subir.ontoggle = () => localStorage.setItem('gl_subir', subir.open ? '1' : '0');
 $('#buscar').oninput = e => { query = e.target.value; limite = PASO; renderList(); $('#list').scrollTop = 0; };
+$('#salir').onclick = async () => { await fetch('/api/logout', {method:'POST'}); location.href = '/login'; };
+let YO = null;
+api('/api/me').then(m => { if (m.usuario) { YO = m; $('#usuario').textContent = m.usuario; $('#sesion').hidden = false; $('#btnUsuarios').hidden = !m.admin; } }).catch(()=>{});
+document.querySelectorAll('[data-cerrar]').forEach(b => b.onclick = () => b.closest('dialog').close());
+const jsonOpt = (method, body) => ({method, headers:{'Content-Type':'application/json'}, body: body ? JSON.stringify(body) : undefined});
+const fecha = t => t ? new Date(t).toLocaleDateString([], {day:'2-digit', month:'short', year:'numeric'}) : 'nunca';
+
+// --- administración de usuarios (solo administradores) ---
+function pintarUsuarios(lista){
+  $('#listaUsuarios').innerHTML = lista.map(u => `<div class="usr">
+      <span class="n">${esc(u.usuario)}</span>${u.admin?'<span class="chip-admin">admin</span>':''}${u.usuario===YO.usuario?'<span class="muted">(tú)</span>':''}
+      <span class="muted" style="width:100%;order:9">Último acceso: ${fecha(u.ultimo_acceso)}</span>
+      <span class="acc">
+        <button class="ghost" data-clave="${esc(u.usuario)}">Contraseña</button>
+        ${u.usuario===YO.usuario?'':`<button class="ghost" data-admin="${esc(u.usuario)}" data-v="${u.admin?0:1}">${u.admin?'Quitar admin':'Hacer admin'}</button>
+        <button class="warn" data-borrar="${esc(u.usuario)}">Borrar</button>`}
+      </span></div>`).join('');
+  document.querySelectorAll('[data-clave]').forEach(b => b.onclick = () => abrirClave(b.dataset.clave));
+  document.querySelectorAll('[data-admin]').forEach(b => b.onclick = async () => {
+    try { pintarUsuarios(await api('/api/usuarios/'+encodeURIComponent(b.dataset.admin), jsonOpt('PUT', {admin: b.dataset.v==='1'}))); toast('Permiso actualizado'); }
+    catch(e){ toast(e.message); } });
+  document.querySelectorAll('[data-borrar]').forEach(b => b.onclick = async () => {
+    if (!confirm(`¿Borrar al usuario «${b.dataset.borrar}»? Ya no podrá entrar.`)) return;
+    try { pintarUsuarios(await api('/api/usuarios/'+encodeURIComponent(b.dataset.borrar), {method:'DELETE'})); toast('Usuario borrado'); }
+    catch(e){ toast(e.message); } });
+}
+$('#btnUsuarios').onclick = async () => {
+  try { pintarUsuarios(await api('/api/usuarios')); $('#errNuevo').textContent=''; $('#dlgUsuarios').showModal(); } catch(e){ toast(e.message); }
+};
+$('#formNuevo').onsubmit = async ev => {
+  ev.preventDefault(); $('#errNuevo').textContent = '';
+  try {
+    pintarUsuarios(await api('/api/usuarios', jsonOpt('POST', {usuario: $('#nuUsuario').value, password: $('#nuClave').value, admin: $('#nuAdmin').checked})));
+    toast(`Usuario «${$('#nuUsuario').value.trim().toLowerCase()}» creado`); $('#formNuevo').reset();
+  } catch(e){ $('#errNuevo').textContent = e.message; }
+};
+
+// --- cambiar contraseña: la mía (pide la actual) o la de otro usuario (solo admin) ---
+let claveDe = null;
+function abrirClave(usuario){
+  claveDe = usuario; const propia = usuario === YO.usuario;
+  $('#claveTitulo').textContent = propia ? 'Cambiar mi contraseña' : `Nueva contraseña para «${usuario}»`;
+  $('#claveActualBox').hidden = !propia; $('#claveActual').required = propia;
+  $('#formClave').reset(); $('#errClave').textContent = ''; $('#dlgClave').showModal();
+}
+$('#btnMiClave').onclick = () => abrirClave(YO.usuario);
+$('#formClave').onsubmit = async ev => {
+  ev.preventDefault(); $('#errClave').textContent = '';
+  if ($('#claveNueva').value !== $('#claveNueva2').value) return $('#errClave').textContent = 'Las contraseñas nuevas no coinciden';
+  try {
+    if (claveDe === YO.usuario) await api('/api/me/password', jsonOpt('POST', {actual: $('#claveActual').value, nueva: $('#claveNueva').value}));
+    else await api('/api/usuarios/'+encodeURIComponent(claveDe), jsonOpt('PUT', {password: $('#claveNueva').value}));
+    $('#dlgClave').close(); toast(claveDe === YO.usuario ? 'Contraseña cambiada' : `Contraseña de «${claveDe}» cambiada; sus sesiones se cerraron`);
+  } catch(e){ $('#errClave').textContent = e.message; }
+};
 (async()=>{ CFG = await api('/api/config'); renderTabs(); await loadStatus(); await loadBooks(); setInterval(loadStatus, 20000); })();
 </script>
 </body>

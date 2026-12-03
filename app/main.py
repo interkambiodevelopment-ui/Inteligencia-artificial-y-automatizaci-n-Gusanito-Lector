@@ -1,31 +1,31 @@
 """API web de Gusanito Lector."""
 import csv
 import io
-import re
+import sys
 import threading
 import time
-import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import List
 
-from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import classifier, config, db, drive, isbn as isbnlib, pipeline
+from . import auth, classifier, config, db, drive, fotos, isbn as isbnlib, pipeline, tareas
 from .providers import build_chain
 from .taxonomy import CATEGORIAS, PUBLICOS
 
 def _cola_de_reintentos():
     """Proceso de fondo: reintenta los libros que quedaron 'esperando' porque ninguna IA respondía."""
-    # libros que quedaron a medias si el servidor se reinició mientras procesaba
-    for book_id in db.stuck_processing():
-        pipeline.process_book(book_id)
+    # al arrancar: libros que quedaron a medias si el servidor se reinició mientras procesaba
+    try:
+        tareas.ejecutar_pendientes(atascados_desde=0)
+    except Exception:
+        pass
     while True:
         try:
-            for book_id in db.due_retries(time.time()):
-                pipeline.process_book(book_id)
+            tareas.ejecutar_pendientes()  # reintentos + limpieza diaria de fotos
         except Exception:
             pass  # nunca detener la cola
         time.sleep(20)
@@ -33,14 +33,136 @@ def _cola_de_reintentos():
 
 @asynccontextmanager
 async def lifespan(_app):
-    threading.Thread(target=_cola_de_reintentos, daemon=True, name="cola-reintentos").start()
+    if config.COLA_INTERNA:  # en cPanel la hace el cron (python -m app.tareas)
+        threading.Thread(target=_cola_de_reintentos, daemon=True, name="cola-reintentos").start()
     yield
 
 
 db.init()
+_msg = auth.crear_admin_inicial()
+if _msg:
+    try:
+        print(_msg, file=sys.stderr)
+    except Exception:
+        pass  # un mensaje informativo nunca debe impedir que la app arranque
 app = FastAPI(title="Gusanito Lector – Fichas con IA", lifespan=lifespan)
 STATIC = Path(__file__).resolve().parent.parent / "static"
 MAX_BYTES = 15 * 1024 * 1024
+
+
+PUBLICAS = {"/login", "/api/login"}  # lo único que se ve sin iniciar sesión
+
+
+@app.middleware("http")
+async def requiere_login(request: Request, call_next):
+    """Todo (página, API y fotos) exige sesión iniciada, salvo la pantalla de inicio de sesión."""
+    if not config.AUTH or request.url.path in PUBLICAS:
+        return await call_next(request)
+    usuario = auth.usuario_de(request.cookies.get(auth.COOKIE))
+    if not usuario:
+        if request.url.path.startswith("/api/"):
+            return JSONResponse({"detail": "Inicia sesión para continuar"}, status_code=401)
+        return RedirectResponse("/login", status_code=303)
+    request.state.usuario = usuario
+    return await call_next(request)
+
+
+@app.get("/login")
+def login_page(request: Request):
+    if config.AUTH and auth.usuario_de(request.cookies.get(auth.COOKIE)):
+        return RedirectResponse("/", status_code=303)  # ya tiene sesión
+    return FileResponse(STATIC / "login.html")
+
+
+@app.post("/api/login")
+def login(datos: dict, request: Request):
+    usuario, password = str(datos.get("usuario") or ""), str(datos.get("password") or "")
+    try:
+        token = auth.login(usuario, password, request.client.host if request.client else "")
+    except auth.Bloqueado:
+        raise HTTPException(429, "Demasiados intentos fallidos. Espera 15 minutos e inténtalo de nuevo.")
+    if not token:
+        if not auth.hay_usuarios():
+            raise HTTPException(401, "Todavía no hay usuarios. Créalo en el servidor con: python -m app.usuarios crear <usuario>")
+        raise HTTPException(401, "Usuario o contraseña incorrectos")
+    r = JSONResponse({"ok": True})
+    r.set_cookie(auth.COOKIE, token, max_age=config.SESION_DIAS * 86400, httponly=True,
+                 samesite="lax", secure=config.COOKIE_SECURE)
+    return r
+
+
+@app.post("/api/logout")
+def logout(request: Request):
+    auth.logout(request.cookies.get(auth.COOKIE))
+    r = JSONResponse({"ok": True})
+    r.delete_cookie(auth.COOKIE)
+    return r
+
+
+@app.get("/api/me")
+def me(request: Request):
+    u = getattr(request.state, "usuario", None) or {}
+    return {"usuario": u.get("usuario"), "admin": bool(u.get("admin")), "auth": config.AUTH}
+
+
+def _ok_o_400(fn, *args, **kw):
+    try:
+        return fn(*args, **kw)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/me/password")
+def cambiar_mi_password(datos: dict, request: Request):
+    u = getattr(request.state, "usuario", None)
+    if not u:
+        raise HTTPException(409, "El inicio de sesión está desactivado (GL_AUTH=0)")
+    _ok_o_400(auth.cambiar_mi_password, u["usuario"], str(datos.get("actual") or ""),
+              str(datos.get("nueva") or ""), request.cookies.get(auth.COOKIE))
+    return {"ok": True}
+
+
+# ---- administración de usuarios (solo administradores) ----
+def _solo_admin(request: Request) -> dict:
+    u = getattr(request.state, "usuario", None)
+    if not u or not u.get("admin"):
+        raise HTTPException(403, "Solo un administrador puede gestionar usuarios")
+    return u
+
+
+@app.get("/api/usuarios")
+def usuarios_listar(request: Request):
+    _solo_admin(request)
+    return auth.listar_usuarios()
+
+
+@app.post("/api/usuarios")
+def usuarios_crear(datos: dict, request: Request):
+    _solo_admin(request)
+    _ok_o_400(auth.crear_usuario, str(datos.get("usuario") or ""), str(datos.get("password") or ""), bool(datos.get("admin")))
+    return auth.listar_usuarios()
+
+
+@app.put("/api/usuarios/{usuario}")
+def usuarios_editar(usuario: str, datos: dict, request: Request):
+    yo = _solo_admin(request)
+    if "admin" in datos:
+        if usuario.lower() == yo["usuario"] and not datos["admin"]:
+            raise HTTPException(400, "No puedes quitarte tu propio permiso de administrador")
+        _ok_o_400(auth.set_admin, usuario, bool(datos["admin"]))
+    if datos.get("password"):
+        _ok_o_400(auth.cambiar_password, usuario, str(datos["password"]),
+                  conservar_token=request.cookies.get(auth.COOKIE) if usuario.lower() == yo["usuario"] else None)
+    return auth.listar_usuarios()
+
+
+@app.delete("/api/usuarios/{usuario}")
+def usuarios_borrar(usuario: str, request: Request):
+    yo = _solo_admin(request)
+    if usuario.lower() == yo["usuario"]:
+        raise HTTPException(400, "No puedes borrar tu propio usuario")
+    _ok_o_400(auth.borrar_usuario, usuario)
+    return auth.listar_usuarios()
 
 
 @app.get("/")
@@ -86,15 +208,8 @@ async def upload_books(background: BackgroundTasks, files: List[UploadFile] = Fi
     ids = []
     for g in groups:
         bid = db.create_book("web")
-        d = config.UPLOADS / str(bid)
-        d.mkdir(parents=True, exist_ok=True)
         for i, (name, data) in enumerate(g):
-            ext = (Path(name).suffix or ".jpg").lower()
-            if not re.fullmatch(r"\.(jpe?g|png|webp|heic|heif|bmp|tiff?)", ext):
-                ext = ".jpg"
-            path = d / f"{uuid.uuid4().hex}{ext}"
-            path.write_bytes(data)
-            db.add_photo(bid, str(path), i)
+            fotos.guardar(bid, data, name, i)  # se comprime para no llenar data/uploads
         db.set_status(bid, "nuevo")
         background.add_task(pipeline.process_book, bid)
         ids.append(bid)
@@ -115,11 +230,26 @@ def get_book(book_id: int):
 
 
 @app.get("/api/photos/{photo_id}")
-def get_photo(photo_id: int):
+def get_photo(photo_id: int, ancho: int = 0):
+    """Foto del libro. Con ?ancho=N devuelve una versión reducida (miniaturas de la bandeja y la ficha):
+    así no se descargan fotos de 1-2 MB solo para mostrarlas pequeñas."""
     p = db.photo_path(photo_id)
     if not p or not Path(p).exists():
         raise HTTPException(404)
-    return FileResponse(p)
+    cache = {"Cache-Control": "private, max-age=86400"}  # el navegador la guarda un día
+    if ancho:
+        try:
+            from .imgutil import open_image
+
+            img = open_image(Path(p).read_bytes())
+            lado = max(60, min(int(ancho), 1200))
+            img.thumbnail((lado, lado * 2))
+            buf = io.BytesIO()
+            img.save(buf, "JPEG", quality=80)
+            return Response(buf.getvalue(), media_type="image/jpeg", headers=cache)
+        except Exception:
+            pass  # si no se puede reducir, se envía la original
+    return FileResponse(p, headers=cache)
 
 
 @app.put("/api/books/{book_id}/ficha")
@@ -155,8 +285,12 @@ def unapprove(book_id: int):
 
 @app.post("/api/books/{book_id}/reprocess")
 def reprocess(book_id: int, background: BackgroundTasks):
-    if not db.get_book(book_id):
+    b = db.get_book(book_id)
+    if not b:
         raise HTTPException(404)
+    if b.get("fotos_reducidas"):
+        raise HTTPException(409, f"Las fotos de este libro ya se redujeron a miniaturas (lleva más de "
+                                 f"{config.FOTOS_RETENCION_DIAS} días aprobado). Vuelve a subir sus fotos para generar una ficha nueva.")
     # «Reprocesar» pide una ficha NUEVA con IA: no se reutiliza la de otro libro con el mismo ISBN
     background.add_task(pipeline.process_book, book_id, reuse=False)
     return {"ok": True}

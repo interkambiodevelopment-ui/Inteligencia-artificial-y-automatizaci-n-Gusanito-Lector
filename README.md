@@ -31,6 +31,8 @@ Abrir http://localhost:8000 (desde el celular: `http://IP-DE-LA-PC:8000`, misma 
 
 Sin `GEMINI_API_KEY` funciona igual, solo con el modo local.
 
+Para publicarlo en un hosting **cPanel**, sigue [DESPLIEGUE_CPANEL.md](DESPLIEGUE_CPANEL.md).
+
 ## Variables de entorno
 
 Copia `.env.example` como `.env` en la raíz del proyecto y completa tus claves
@@ -50,6 +52,44 @@ Las variables definidas en el sistema tienen prioridad sobre el `.env`.
 | `GL_DRIVE_MOVE_DONE` | `1` mueve las fotos de Drive a «Con ficha» al terminar la ficha; `0` las deja donde están | `1` |
 | `GL_DRIVE_DONE_FOLDER` | Nombre de la subcarpeta de fotos ya procesadas | `Con ficha` |
 | `GL_DRIVE_RETENTION_DAYS` | Días en «Con ficha» antes de mandarlas a la papelera de Drive; `0` = nunca | `30` |
+| `GL_AUTH` | `1` exige usuario y contraseña; `0` lo desactiva (solo para uso local) | `1` |
+| `GL_ADMIN_USUARIO` / `GL_ADMIN_PASSWORD` | Primer administrador, creado al arrancar solo si no hay usuarios | (vacío) |
+| `GL_SESION_DIAS` | Días que dura la sesión iniciada | `30` |
+| `GL_COOKIE_SECURE` | `1` cuando el sitio funciona con https | `0` |
+| `GL_LOGIN_INTENTOS` | Intentos fallidos seguidos antes de bloquear 15 minutos | `5` |
+| `GL_FOTO_MAX_LADO` | Lado mayor (px) con que se guarda cada foto en `data/uploads` (JPEG); `0` = original | `2000` |
+| `GL_FOTOS_RETENCION_DIAS` | Días aprobado antes de dejar solo una miniatura de 400 px; `0` = nunca | `30` |
+
+## Usuarios y contraseñas
+
+Toda la aplicación (página, API y fotos) exige iniciar sesión. No hay registro libre: los usuarios los crea
+un **administrador** desde el botón **Usuarios** de la cabecera (crear, cambiar contraseña, dar o quitar
+permiso de administrador, borrar). Cualquier usuario puede cambiar su propia contraseña con el botón **Contraseña**.
+
+- El **primer usuario** que se crea siempre es administrador, y nunca puede quedar el sistema sin uno.
+- Hosting **sin terminal**: pon `GL_ADMIN_USUARIO` y `GL_ADMIN_PASSWORD` en el `.env`; al arrancar, si no hay
+  ningún usuario, se crea ese administrador. Después borra `GL_ADMIN_PASSWORD` del `.env`.
+- Con terminal también se pueden administrar desde la carpeta del proyecto:
+
+```bash
+python -m app.usuarios crear maria [--admin]   # pide la contraseña dos veces (mínimo 8 caracteres)
+python -m app.usuarios cambiar maria   # nueva contraseña; cierra sus sesiones abiertas
+python -m app.usuarios borrar maria
+python -m app.usuarios listar
+```
+
+- Las contraseñas se guardan cifradas con scrypt; la sesión es una cookie `HttpOnly` que dura `GL_SESION_DIAS`.
+- Tras 5 intentos fallidos seguidos, ese usuario queda bloqueado 15 minutos desde esa conexión.
+- En producción, usa **https** y pon `GL_COOKIE_SECURE=1`.
+
+## Espacio de las fotos
+
+- Cada foto (subida web o Drive) se guarda **comprimida** a 2000 px en JPEG (~400 KB en vez de 3–6 MB).
+  Alcanza de sobra para el código de barras y la IA.
+- Una vez al día, las fotos de libros **aprobados hace más de 30 días** se reemplazan por una miniatura
+  de 400 px (~30 KB), que se sigue viendo en la bandeja. La ficha no cambia, pero ese libro ya no se puede
+  «Reprocesar» sin volver a subir sus fotos. Los libros pendientes o con error conservan sus fotos.
+- Las fotos que ya estaban guardadas antes de este cambio no se recomprimen; solo se reducen al cumplir el plazo.
 
 ## Costos y precio
 
