@@ -22,11 +22,10 @@ Convención de fotos:
 """
 import io
 import time
-import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import config, db
+from . import config, db, fotos
 
 API = "https://www.googleapis.com/drive/v3/files"
 IMG_PREFIX = "image/"
@@ -77,12 +76,7 @@ def _download(session, file_id: str) -> bytes:
 
 
 def _save(book_id: int, data: bytes, name: str, position: int, drive_id: str):
-    d = config.UPLOADS / str(book_id)
-    d.mkdir(parents=True, exist_ok=True)
-    ext = Path(name).suffix.lower() or ".jpg"
-    path = d / f"{uuid.uuid4().hex}{ext}"
-    path.write_bytes(data)
-    db.add_photo(book_id, str(path), position, drive_id)
+    fotos.guardar(book_id, data, name, position, drive_id)
 
 
 def _pdf_images(data: bytes) -> list:
