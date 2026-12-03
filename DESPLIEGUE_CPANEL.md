@@ -59,7 +59,9 @@ GOOGLE_APPLICATION_CREDENTIALS=secrets/cuenta-de-servicio.json
    - **Passenger log file:** `/home/USUARIO/gusanito/passenger.log` (útil si algo falla).
 2. **Create**. Arriba aparece un comando como
    `source /home/USUARIO/virtualenv/gusanito/3.11/bin/activate && cd /home/USUARIO/gusanito`: **cópialo**.
-3. Si cPanel reemplazó `passenger_wsgi.py` por uno de ejemplo («It works!»), vuelve a subir el del paquete.
+3. **Al crear la app, cPanel reemplaza `passenger_wsgi.py` por uno de ejemplo** (con `load_source('wsgi', 'passenger_wsgi.py')`
+   o «It works!»). Ese archivo se carga a sí mismo y la app no arranca (`RecursionError` en `stderr.log`).
+   Vuelve a subir el `passenger_wsgi.py` del paquete (empieza con «Arranque en cPanel») cada vez que crees la app.
 4. En la carpeta del dominio (`public_html/marketplace.agentedepaz.com…`) **borra o renombra `index.html`**:
    si existe, el servidor muestra ese archivo en vez de la app.
 
@@ -122,6 +124,7 @@ Además, el backup general de cPanel incluye la carpeta de inicio. Descarga de v
 
 | Síntoma | Qué revisar |
 |---|---|
+| `RecursionError` en `stderr.log` o en `diagnostico.py` | cPanel reemplazó `passenger_wsgi.py` (paso 3.3): vuelve a subir el del paquete. |
 | Se ve «It works!» o una página vacía | Paso 3.3 (passenger_wsgi.py del paquete) y 3.4 (`index.html` en la carpeta del dominio). |
 | Error 500 / «Web application could not be started» | `passenger.log`: casi siempre falta una dependencia (paso 4) o hay un error en el `.env`. |
 | No llegan los libros de Drive solos | Revisa `tareas.log` y que el cron use la ruta del Python del entorno virtual (paso 6). |
