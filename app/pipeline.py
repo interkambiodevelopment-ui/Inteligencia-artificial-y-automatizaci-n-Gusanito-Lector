@@ -323,6 +323,18 @@ def process_book(book_id: int, chain=None, qm=None, reuse: bool = True):
             chain_log.append(f"Tras {attempts} intentos sin IA disponible se usó el modo local (revisa la ficha con cuidado)")
         db.reset_attempts(book_id)
         chain_log += list((ai or {}).get("avisos") or [])
+        if not isbn and (ai or {}).get("isbn_impreso"):
+            # el código de barras no se pudo leer (foto movida, reflejos): la IA leyó el ISBN impreso en
+            # texto. Solo se usa si pasa la verificación del dígito de control.
+            leido = str(ai["isbn_impreso"])
+            cand = isbnlib.to_isbn13(leido) or isbnlib.find_in_text(leido)
+            if cand:
+                isbn = cand
+                meta = lookup.lookup_isbn(isbn) or {}
+                chain_log.append(f"ISBN {isbn} leído del texto impreso (dígito de control correcto)"
+                                 + (f" · metadatos: {', '.join(meta.get('fuentes', []))}" if meta else " · sin metadatos en línea"))
+            else:
+                chain_log.append(f"La IA leyó el ISBN «{leido[:20]}», pero no pasa la verificación: no se usa")
         t_fin = time.time()
         ficha = build_ficha(ai, meta, isbn, used)
         if ficha.get("es_grupo"):

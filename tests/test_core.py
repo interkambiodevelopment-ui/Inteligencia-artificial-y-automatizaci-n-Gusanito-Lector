@@ -304,3 +304,25 @@ def test_guardar_recorta_titulo_largo(cover):
     assert c.get("/api/config").json()["max_titulo"] <= 99
     r = c.put(f"/api/books/{bid}/ficha", json=dict(AI_OK, titulo_comercial="Libro " + "x" * 150)).json()
     assert len(r["ficha"]["titulo_comercial"]) <= 99
+
+
+def test_isbn_impreso_leido_por_la_ia(tmp_path, cover):
+    """Si el código de barras no se lee, se usa el ISBN que la IA leyó del texto, solo si es válido."""
+    db.init()
+    qm = QuotaManager(tmp_path / "q.json")
+
+    def procesar(isbn_ia):
+        bid = db.create_book("web")
+        p = tmp_path / f"portada_{bid}.jpg"
+        p.write_bytes(cover)  # sin código de barras
+        db.add_photo(bid, str(p), 0)
+        pipeline.process_book(bid, [FakeProvider("gemini", {**AI_OK, "isbn_impreso": isbn_ia}), LocalProvider()], qm, reuse=False)
+        return db.get_book(bid)
+
+    ok = procesar("ISBN 978-0-306-40615-7")
+    assert ok["ficha"]["isbn"] == ISBN and ok["isbn"] == ISBN
+    assert any("leído del texto impreso" in l for l in ok["log"])
+
+    malo = procesar("9780306406158")  # un dígito mal leído: no pasa el dígito de control
+    assert malo["ficha"]["isbn"] == ""
+    assert any("no pasa la verificación" in l for l in malo["log"])

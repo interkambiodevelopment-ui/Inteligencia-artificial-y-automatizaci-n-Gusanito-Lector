@@ -20,7 +20,7 @@ from ..imgutil import prepare_jpeg
 from ..quota import ProviderError, QuotaExceeded, model_state, seconds_until_daily_reset
 from .prompt import build_prompt
 
-EXTRA = "\nResponde únicamente con un objeto JSON con las claves: titulo, autor, editorial, anio, idioma, titulo_comercial, descripcion, palabras_clave (lista), categoria, publico_objetivo, campos_dudosos (lista), es_grupo (true/false), titulos_grupo (lista)."
+EXTRA = "\nResponde únicamente con un objeto JSON con las claves: titulo, autor, editorial, anio, idioma, titulo_comercial, descripcion, palabras_clave (lista), categoria, publico_objetivo, campos_dudosos (lista), es_grupo (true/false), titulos_grupo (lista), isbn_impreso."
 
 
 class OpenAICompatProvider:
