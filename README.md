@@ -70,6 +70,7 @@ Convención de carpetas:
 Fotos_Libros/            ← GL_DRIVE_FOLDER_ID
 ├── contra_123.jpg       ← una foto suelta = un libro (ideal: la contraportada con el código de barras)
 ├── Libro de cuentos/    ← una subcarpeta = un libro con varias fotos (la primera = portada)
+├── Escaneado 3 dic.pdf  ← un PDF = un libro; cada página es una foto (botón de cámara/escáner de la app de Drive)
 └── Con ficha/           ← fotos ya procesadas; la sincronización la ignora
 ```
 
