@@ -6,15 +6,21 @@ Sube fotos de libros nuevos → obtén una ficha lista para Facebook Marketplace
 ## Cómo piensa (cadena de proveedores)
 
 ```
-foto → código de barras (ISBN) → Open Library / Google Books
-     → 1) Gemini (gratis)  ──cuota agotada──▶  2) API compatible OpenAI (opcional)  ──▶  3) Local
-                                                                                     (OCR + plantillas + clasificador)
+foto → código de barras (ISBN) ──▶ ¿ya hay ficha con ese ISBN? → se reutiliza (sin IA)
+     → Open Library / Google Books
+     → cadena de IA (GL_PROVIDERS): Gemini → Groq → OpenRouter → NVIDIA ──todas ocupadas──▶ «En espera de IA»
+       (se reintenta solo: 1, 2, 4… 15 min; tras 8 intentos, modo local: OCR + plantillas + clasificador)
 ```
 
-- Si Gemini responde "cuota agotada", queda **en pausa** hasta que se reinicie (por minuto: ~1 min; por día: medianoche del Pacífico) y el sistema sigue con el siguiente proveedor. Cuando la pausa termina, **vuelve a usar Gemini solo**.
-- El modo **local** nunca falla ni tiene límites. Lo que no puede determinar lo deja vacío y resaltado en amarillo.
-- El ISBN del código de barras manda: título, autor, editorial y año salen de Open Library / Google Books cuando existen.
+- Una IA con **cuota agotada** o **saturada** queda en pausa y se pasa a la siguiente; cuando la pausa termina, se vuelve a usar sola.
+  Tras 2 modelos saturados seguidos (`GL_SATURADOS_SEGUIDOS`) se abandona ese proveedor para no hacer esperar.
+- El ISBN manda: título, autor, editorial y año salen de Open Library / Google Books cuando existen.
+- Si el código de barras no se puede leer (foto movida, reflejos), la IA copia el **ISBN impreso en texto**;
+  solo se usa si pasa la verificación del dígito de control.
+- Título comercial de **máximo 99 caracteres** (límite de Facebook Marketplace), recortado sin partir palabras.
 - Nunca se inventa el precio: sin costo ni precio de lista cargados, el campo queda vacío.
+- Cualquier proveedor compatible con OpenAI se agrega desde el `.env` con un prefijo (`GROQ_BASE_URL`, `GROQ_API_KEY`,
+  `GROQ_MODEL`, `GROQ_TIMEOUT`…) y su nombre en `GL_PROVIDERS`.
 
 ## Instalación
 
@@ -24,14 +30,22 @@ Requisitos: Python 3.10+ y **Tesseract OCR con idioma español**.
 
 ```bash
 pip install -r requirements.txt
-export GEMINI_API_KEY="tu_clave"        # gratis en https://aistudio.google.com/apikey
+Copy-Item .env.example .env              # y completar las claves (GEMINI_API_KEY es gratis en https://aistudio.google.com/apikey)
+python -m app.usuarios crear tu_usuario  # el primer usuario es administrador
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
-Abrir http://localhost:8000 (desde el celular: `http://IP-DE-LA-PC:8000`, misma red wifi).
+Abrir http://localhost:8000 (desde el celular: `http://IP-DE-LA-PC:8000`, misma red wifi) e iniciar sesión.
+Para trabajar en local sin contraseña: `GL_AUTH=0` en el `.env`.
 
-Sin `GEMINI_API_KEY` funciona igual, solo con el modo local.
+Sin claves de IA funciona igual, solo con el modo local.
 
-Para publicarlo en un hosting **cPanel**, sigue [DESPLIEGUE_CPANEL.md](DESPLIEGUE_CPANEL.md).
+### Publicarlo en internet
+
+- **cPanel:** sigue [DESPLIEGUE_CPANEL.md](DESPLIEGUE_CPANEL.md) (Passenger + cron).
+- **Otro servidor:** con uvicorn siempre encendido, la cola de reintentos funciona sola dentro de la app.
+  Donde la app se apaga cuando nadie la usa, pon `GL_COLA_INTERNA=0` y programa cada 5 minutos
+  `python -m app.tareas --drive` (reintentos, limpieza y sincronización automática con Drive).
+- Usa **https** y `GL_COOKIE_SECURE=1`. Mantén un solo proceso (sin `--workers`) y la carpeta `data/` en un disco permanente.
 
 ## Variables de entorno
 
@@ -52,6 +66,7 @@ Las variables definidas en el sistema tienen prioridad sobre el `.env`.
 | `GL_DRIVE_MOVE_DONE` | `1` mueve las fotos de Drive a «Con ficha» al terminar la ficha; `0` las deja donde están | `1` |
 | `GL_DRIVE_DONE_FOLDER` | Nombre de la subcarpeta de fotos ya procesadas | `Con ficha` |
 | `GL_DRIVE_RETENTION_DAYS` | Días en «Con ficha» antes de mandarlas a la papelera de Drive; `0` = nunca | `30` |
+| `GL_COLA_INTERNA` | `1` reintenta dentro de la app; `0` cuando lo hace el cron (`python -m app.tareas`) | `1` |
 | `GL_AUTH` | `1` exige usuario y contraseña; `0` lo desactiva (solo para uso local) | `1` |
 | `GL_ADMIN_USUARIO` / `GL_ADMIN_PASSWORD` | Primer administrador, creado al arrancar solo si no hay usuarios | (vacío) |
 | `GL_SESION_DIAS` | Días que dura la sesión iniciada | `30` |
