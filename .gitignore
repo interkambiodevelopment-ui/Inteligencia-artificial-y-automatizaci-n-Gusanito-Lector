@@ -1,7 +1,6 @@
 # Claves y credenciales
 .env
 secrets/
-Docs/
 *service-account*.json
 credentials*.json
 
